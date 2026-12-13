@@ -3,11 +3,16 @@
   <ProjectOptions>
     <Version Value="11"/>
     <General>
+      <Flags>
+        <MainUnitHasCreateFormStatements Value="False"/>
+        <MainUnitHasTitleStatement Value="False"/>
+        <MainUnitHasScaledStatement Value="False"/>
+      </Flags>
       <SessionStorage Value="InProjectDir"/>
       <MainUnit Value="0"/>
       <Title Value="libpascurl_testproject"/>
+      <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
-      <UseXPManifest Value="True"/>
     </General>
     <BuildModes Count="1">
       <Item1 Name="Default" Default="True"/>
@@ -18,20 +23,20 @@
     </PublishOptions>
     <RunParams>
       <FormatVersion Value="2"/>
-      <Modes Count="0"/>
+      <Modes Count="1">
+        <Mode0 Name="default">
+          <local>
+            <CommandLineParams Value="--all --format=plain"/>
+          </local>
+        </Mode0>
+      </Modes>
     </RunParams>
-    <RequiredPackages Count="3">
+    <RequiredPackages Count="1">
       <Item1>
-        <PackageName Value="fpcunittestrunner"/>
-      </Item1>
-      <Item2>
-        <PackageName Value="LCL"/>
-      </Item2>
-      <Item3>
         <PackageName Value="FCL"/>
-      </Item3>
+      </Item1>
     </RequiredPackages>
-    <Units Count="13">
+    <Units Count="17">
       <Unit0>
         <Filename Value="libpascurl_testproject.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -41,49 +46,65 @@
         <IsPartOfProject Value="True"/>
       </Unit1>
       <Unit2>
-        <Filename Value="../source/curl/utils/curl.utils.errorstack.pas"/>
+        <Filename Value="curltestutils.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit2>
       <Unit3>
-        <Filename Value="../source/curl/utils/curl.utils.stringlist.pas"/>
+        <Filename Value="errorstacktestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit3>
       <Unit4>
-        <Filename Value="errorstacktestcase.pas"/>
+        <Filename Value="optionaltestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit4>
       <Unit5>
-        <Filename Value="optionaltestcase.pas"/>
+        <Filename Value="resulttestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit5>
       <Unit6>
-        <Filename Value="resulttestcase.pas"/>
+        <Filename Value="timeintervaltestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit6>
       <Unit7>
-        <Filename Value="timeintervaltestcase.pas"/>
+        <Filename Value="datasizetestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit7>
       <Unit8>
-        <Filename Value="datasizetestcase.pas"/>
+        <Filename Value="stringlisttestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit8>
       <Unit9>
-        <Filename Value="stringlisttestcase.pas"/>
+        <Filename Value="libpascurltestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit9>
       <Unit10>
-        <Filename Value="../source/curl/session/curl.session.pas"/>
+        <Filename Value="wrappertestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit10>
       <Unit11>
-        <Filename Value="../source/curl/session/curl.session.protocol.pas"/>
+        <Filename Value="testhttpserver.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit11>
       <Unit12>
-        <Filename Value="../source/http/session/curl.http.session.pas"/>
+        <Filename Value="headerslisttestcase.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit12>
+      <Unit13>
+        <Filename Value="cookieslisttestcase.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit13>
+      <Unit14>
+        <Filename Value="httpenumstestcase.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit14>
+      <Unit15>
+        <Filename Value="httpsessiontestcase.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit15>
+      <Unit16>
+        <Filename Value="regressiontestcase.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit16>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -93,19 +114,12 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../source/curl/utils;../source;../source/curl/session;../source/http/session"/>
+      <OtherUnitFiles Value="../source;../source/curl;../source/curl/utils;../source/curl/session;../source/curl/session/property_modules;../source/curl/response;../source/curl/response/property_modules;../source/http/session;../source/http/session/property_modules;../source/http/response;../source/http/response/property_modules;../pascalutils/source;../libpasc-algorithms/source"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
-    <Linking>
-      <Options>
-        <Win32>
-          <GraphicApplication Value="True"/>
-        </Win32>
-      </Options>
-    </Linking>
   </CompilerOptions>
   <Debugging>
-    <Exceptions Count="6">
+    <Exceptions Count="5">
       <Item1>
         <Name Value="EAbort"/>
       </Item1>
@@ -116,14 +130,11 @@
         <Name Value="EFOpenError"/>
       </Item3>
       <Item4>
-        <Name Value="TNoneValueException"/>
+        <Name Value="EErrorNotExists"/>
       </Item4>
       <Item5>
-        <Name Value="TErrorNotExistException"/>
+        <Name Value="TErrorNotExistsException"/>
       </Item5>
-      <Item6>
-        <Name Value="TValueNotExistsException"/>
-      </Item6>
     </Exceptions>
   </Debugging>
 </CONFIG>

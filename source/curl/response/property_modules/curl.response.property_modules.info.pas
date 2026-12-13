@@ -125,8 +125,14 @@ begin
 end;
 
 function TModuleInfo.GetActiveSocket : curl_socket_t;
+var
+  sock : curl_socket_t;
 begin
-  Result := curl_socket_t(GetLongintValue(CURLINFO_ACTIVESOCKET));
+  { CURLINFO_ACTIVESOCKET writes a curl_socket_t, which is wider than a C long
+    on Win64. }
+  sock := curl_socket_t(CURL_SOCKET_BAD);
+  FErrorsStack^.Push(curl_easy_getinfo(FCURL, CURLINFO_ACTIVESOCKET, @sock));
+  Result := sock;
 end;
 
 end.

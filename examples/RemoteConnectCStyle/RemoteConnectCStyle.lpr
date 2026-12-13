@@ -55,9 +55,9 @@ type
     constructor Create(TheOwner: TComponent); override;
     destructor Destroy; override;
 
-    class function WriteFunctionCallback (ptr : PChar; size : LongWord;
-      nmemb : LongWord; data : Pointer) : LongWord; static; cdecl;
-    function Write (ptr : PChar; size : LongWord; nmemb : LongWord) : LongWord;
+    class function WriteFunctionCallback (ptr : PChar; size : size_t;
+      nmemb : size_t; data : Pointer) : size_t; static; cdecl;
+    function Write (ptr : PChar; size : size_t; nmemb : size_t) : size_t;
       inline;
   end;
 
@@ -75,8 +75,9 @@ var
   ErrorBuffer : array [0 .. CURL_ERROR_SIZE] of char;
   Scheme, StringParam : PChar;
   Content : String;
-  LongintParam : Longint;
-  LongWordParam : LongWord;
+  LongintParam : curl_long;
+  SizeParam : curl_long;
+  OffTParam : curl_off_t;
 begin
   ErrorMsg := CheckOptions(ShortOptions, LongOptions);
   if ErrorMsg <> '' then
@@ -113,8 +114,8 @@ begin
   curl_easy_setopt(FCURL, CURLOPT_WRITEFUNCTION,
     @TApplication.WriteFunctionCallback);
 
-  New(Scheme);
-  New(StringParam);
+  Scheme := nil;
+  StringParam := nil;
 
   if curl_easy_perform(FCURL) = CURLE_OK then
   begin
@@ -146,38 +147,38 @@ begin
 
     if HasOption('a', 'all') or HasOption('request-size') then
     begin
-      curl_easy_getinfo(FCURL, CURLINFO_REQUEST_SIZE, @LongWordParam);
+      curl_easy_getinfo(FCURL, CURLINFO_REQUEST_SIZE, @SizeParam);
 
-      if LongWordParam >= 1 * 1024 then
+      if SizeParam >= 1 * 1024 then
         writeln('Request size, Kb: ':25,
-          FormatFloat('0.##', Double(LongWordParam / 1024)))
+          FormatFloat('0.##', Double(SizeParam / 1024)))
       else
-        writeln('Request size, b: ':25, LongWordParam);
+        writeln('Request size, b: ':25, SizeParam);
     end;
 
     if HasOption('a', 'all') or HasOption('header-size') then
     begin
-      curl_easy_getinfo(FCURL, CURLINFO_HEADER_SIZE, @LongWordParam);
+      curl_easy_getinfo(FCURL, CURLINFO_HEADER_SIZE, @SizeParam);
 
-      if LongWordParam >= 1 * 1024 then
+      if SizeParam >= 1 * 1024 then
         writeln('Header size, Kb: ':25,
-          FormatFloat('0.##', Double(LongWordParam / 1024)))
+          FormatFloat('0.##', Double(SizeParam / 1024)))
       else
-        writeln('Header size, b: ':25, LongWordParam);
+        writeln('Header size, b: ':25, SizeParam);
     end;
 
     if HasOption('a', 'all') or HasOption('content-size') then
     begin
-      curl_easy_getinfo(FCURL, CURLINFO_SIZE_DOWNLOAD_T, @LongWordParam);
+      curl_easy_getinfo(FCURL, CURLINFO_SIZE_DOWNLOAD_T, @OffTParam);
 
-      if LongWordParam >= 1 * 1024 * 1024 then
+      if OffTParam >= 1 * 1024 * 1024 then
         writeln('Content size, Mb: ':25,
-          FormatFloat('0.##', Double(LongWordParam / (1024 * 1024))))
-      else if LongWordParam >= 1 * 1024 then
+          FormatFloat('0.##', Double(OffTParam / (1024 * 1024))))
+      else if OffTParam >= 1 * 1024 then
         writeln('Content size, Kb: ':25,
-          FormatFloat('0.##', Double(LongWordParam / 1024)))
+          FormatFloat('0.##', Double(OffTParam / 1024)))
       else
-        writeln('Content size, b: ':25, LongWordParam);
+        writeln('Content size, b: ':25, OffTParam);
     end;
 
     if HasOption('a', 'all') or HasOption('primary-ip') then
@@ -212,16 +213,16 @@ begin
 
     if HasOption('a', 'all') or HasOption('download-speed') then
     begin
-      curl_easy_getinfo(FCURL, CURLINFO_SPEED_DOWNLOAD_T, @LongWordParam);
+      curl_easy_getinfo(FCURL, CURLINFO_SPEED_DOWNLOAD_T, @OffTParam);
 
-      if LongWordParam >= 1 * 1024 * 1024 then
+      if OffTParam >= 1 * 1024 * 1024 then
         writeln('Download speed, Mb/s: ':25,
-          FormatFloat('0.##', Double(LongWordParam / (1024 * 1024))))
-      else if LongWordParam >= 1 * 1024 then
+          FormatFloat('0.##', Double(OffTParam / (1024 * 1024))))
+      else if OffTParam >= 1 * 1024 then
         writeln('Download speed, Kb/s: ':25,
-          FormatFloat('0.##', Double(LongWordParam / 1024)))
+          FormatFloat('0.##', Double(OffTParam / 1024)))
       else
-        writeln('Download speed, b/s: ':25, LongWordParam);
+        writeln('Download speed, b/s: ':25, OffTParam);
     end;
 
     if HasOption('s', 'show-content') then
@@ -229,10 +230,7 @@ begin
       writeln();
       writeln('-=== Content ===-');
 
-      LongintParam := Length(string(PChar(FBuffer.Memory)));
-      Content := '';
-      SetLength(Content, LongintParam);
-      Move(PChar(FBuffer.Memory^), PChar(Content)[0], LongintParam);
+      SetString(Content, PChar(FBuffer.Memory), FBuffer.Size);
       writeln(Content);
     end;
   end else
@@ -257,14 +255,14 @@ begin
   inherited Destroy;
 end;
 
-class function TApplication.WriteFunctionCallback(ptr: PChar; size: LongWord;
-  nmemb: LongWord; data: Pointer): LongWord; cdecl;
+class function TApplication.WriteFunctionCallback(ptr: PChar; size: size_t;
+  nmemb: size_t; data: Pointer): size_t; cdecl;
 begin
   Result := TApplication(data).Write(ptr, size, nmemb);
 end;
 
-function TApplication.Write(ptr: PChar; size: LongWord; nmemb: LongWord)
-  : LongWord;
+function TApplication.Write(ptr: PChar; size: size_t; nmemb: size_t)
+  : size_t;
 begin
   Result := FBuffer.Write(ptr^, size * nmemb);
 end;

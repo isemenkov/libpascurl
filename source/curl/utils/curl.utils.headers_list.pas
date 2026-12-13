@@ -64,7 +64,8 @@ type
       THeaders = {$IFDEF FPC}type specialize{$ENDIF} TArrayList<String, 
         TCompareFunctorString>;
   protected
-    function Search (AHeaderKey : String) : String;
+    function Search (AHeaderKey : String; out AValue : String) : Boolean;
+    procedure Split (AHeader : String; out AKey : String; out AValue : String);
     function Parse (AHeader : String) : THeaderKeyValue; 
   protected
     FHeaders : THeaders;
@@ -93,6 +94,15 @@ end;
 
 function THeadersList.Parse (AHeader : String) : THeaderKeyValue;
 var
+  itemKey, itemValue : String;
+begin
+  Split(AHeader, itemKey, itemValue);
+  Result := THeaderKeyValue.Create(itemKey, itemValue);
+end;
+
+procedure THeadersList.Split (AHeader : String; out AKey : String;
+  out AValue : String);
+var
   position : Integer;
 begin
   position := Pos(':', AHeader);
@@ -101,25 +111,53 @@ begin
     position := Pos(' ', AHeader);
   end;
 
-  Result := THeaderKeyValue.Create(Trim(Copy(AHeader, 0, position - 1)),
-    Trim(Copy(AHeader, position + 1, Length(AHeader) - position)));
+  AKey := Trim(Copy(AHeader, 1, position - 1));
+  AValue := Trim(Copy(AHeader, position + 1, Length(AHeader) - position));
 end;
 
-function THeadersList.Search (AHeaderKey : String) : String;
+function KeyMatches (const AHeader : String; const AKey : String;
+  out ASeparator : Integer) : Boolean;
 var
-  StrValue : String;
-  pair : THeaderKeyValue;
+  first, last, i : Integer;
 begin
+  ASeparator := Pos(':', AHeader);
+  if ASeparator = 0 then
+    ASeparator := Pos(' ', AHeader);
+
+  first := 1;
+  last := ASeparator - 1;
+  while (first <= last) and (AHeader[first] <= ' ') do
+    Inc(first);
+  while (last >= first) and (AHeader[last] <= ' ') do
+    Dec(last);
+
+  if last - first + 1 <> Length(AKey) then
+    Exit(False);
+  for i := 0 to Length(AKey) - 1 do
+    if LowerCase(AHeader[first + i]) <> LowerCase(AKey[i + 1]) then
+      Exit(False);
+  Result := True;
+end;
+
+function THeadersList.Search (AHeaderKey : String; out AValue : String) :
+  Boolean;
+var
+  StrValue, key : String;
+  separator : Integer;
+begin
+  key := Trim(AHeaderKey);
   for StrValue in FHeaders do
   begin
-    pair := Parse(StrValue);
-    if LowerCase(pair.First) = LowerCase(AHeaderKey) then
+    if KeyMatches(StrValue, key, separator) then
     begin
-      Exit(pair.Second);
+      AValue := Trim(Copy(StrValue, separator + 1, Length(StrValue) -
+        separator));
+      Exit(True);
     end;
-  end; 
+  end;
 
-  Result := '';  
+  AValue := '';
+  Result := False;
 end;
 
 procedure THeadersList.Append (AHeader : String);
@@ -133,13 +171,15 @@ begin
 end;
 
 function THeadersList.Has (AHeaderKey : String) : Boolean;
+var
+  itemValue : String;
 begin
-  Result := Search(AHeaderKey) <> '';
+  Result := Search(AHeaderKey, itemValue);
 end;
 
 function THeadersList.Value (AHeaderKey : String) : String;
 begin
-  Result := Search(AHeaderKey);
+  Search(AHeaderKey, Result);
 end;
 
 end.

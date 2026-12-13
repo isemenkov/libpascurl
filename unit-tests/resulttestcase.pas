@@ -34,7 +34,7 @@ begin
 
   try
     res.Error;
-  except on E: TErrorNotExistException do
+  except on E: TErrorNotExistsException do
     err := True;
   end;
   AssertTrue('Result error must raise exception TErrorNotExistsException', err);

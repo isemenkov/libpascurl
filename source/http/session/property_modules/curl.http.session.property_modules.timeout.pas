@@ -58,7 +58,7 @@ implementation
 
 procedure TModuleTimeout.SetContinueResponse (ATimeout : TTimeInterval);
 begin
-  Option(CURLOPT_EXPECT_100_TIMEOUT_MS, ATimeout.Milliseconds);
+  Option(CURLOPT_EXPECT_100_TIMEOUT_MS, Longint(ATimeout.ToMilliseconds));
 end;
 
 end.

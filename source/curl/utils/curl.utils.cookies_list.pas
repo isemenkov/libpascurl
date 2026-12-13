@@ -70,7 +70,8 @@ type
       TCookies = {$IFDEF FPC}specialize{$ENDIF} TArrayList<String,
         TCompareFunctorString>;
   protected
-    function Search (ACookieKey : String) : String;
+    function Search (ACookieKey : String; out AValue : String) : Boolean;
+    procedure Split (ACookie : String; out AKey : String; out AValue : String);
     function Parse (ACookie : String) : TCookieKeyValue; 
   protected
     FCookies : TCookies;
@@ -99,29 +100,106 @@ end;
 
 function TCookiesList.Parse (ACookie : String) : TCookieKeyValue;
 var
-  position : Integer;
+  itemKey, itemValue : String;
 begin
-  position := Pos('=', ACookie);
-  
-  Result := TCookieKeyValue.Create(Trim(Copy(ACookie, 0, position - 1)),
-    Trim(Copy(ACookie, position + 1, Length(ACookie) - position)));
+  Split(ACookie, itemKey, itemValue);
+  Result := TCookieKeyValue.Create(itemKey, itemValue);
 end;
 
-function TCookiesList.Search (ACookieKey : String) : String;
+function CookieKeyRange (const ACookie : String; out AFirst : Integer;
+  out ALast : Integer; out AValueStart : Integer; out ATrimValue : Boolean) :
+  Boolean;
+var
+  i, tabs : Integer;
+begin
+  tabs := 0;
+  AFirst := 1;
+  for i := 1 to Length(ACookie) do
+    if ACookie[i] = #9 then
+    begin
+      Inc(tabs);
+      if tabs = 5 then
+        AFirst := i + 1
+      else if tabs = 6 then
+        AValueStart := i + 1;
+    end;
+
+  if tabs = 6 then
+  begin
+    ALast := AValueStart - 2;
+    ATrimValue := False;
+  end else
+  begin
+    AFirst := 1;
+    AValueStart := Pos('=', ACookie) + 1;
+    if AValueStart = 1 then
+      Exit(False);
+    ALast := AValueStart - 2;
+    ATrimValue := True;
+  end;
+
+  while (AFirst <= ALast) and (ACookie[AFirst] <= ' ') do
+    Inc(AFirst);
+  while (ALast >= AFirst) and (ACookie[ALast] <= ' ') do
+    Dec(ALast);
+  Result := ALast >= AFirst;
+end;
+
+function CookieValue (const ACookie : String; AValueStart : Integer;
+  ATrimValue : Boolean) : String;
+begin
+  Result := Copy(ACookie, AValueStart, Length(ACookie) - AValueStart + 1);
+  if ATrimValue then
+    Result := Trim(Result);
+end;
+
+procedure TCookiesList.Split (ACookie : String; out AKey : String;
+  out AValue : String);
+var
+  first, last, valueStart : Integer;
+  trimValue : Boolean;
+begin
+  if not CookieKeyRange(ACookie, first, last, valueStart, trimValue) then
+  begin
+    AKey := '';
+    AValue := '';
+    Exit;
+  end;
+
+  AKey := Copy(ACookie, first, last - first + 1);
+  AValue := CookieValue(ACookie, valueStart, trimValue);
+end;
+
+function TCookiesList.Search (ACookieKey : String; out AValue : String) :
+  Boolean;
 var
   StrValue : String;
-  pair : TCookieKeyValue;
+  first, last, valueStart, i : Integer;
+  trimValue, match : Boolean;
 begin
   for StrValue in FCookies do
   begin
-    pair := Parse(StrValue);
-    if LowerCase(pair.First) = LowerCase(ACookieKey) then
-    begin
-      Exit(pair.Second);
-    end;
-  end; 
+    if not CookieKeyRange(StrValue, first, last, valueStart, trimValue) or
+      (last - first + 1 <> Length(ACookieKey)) then
+      Continue;
 
-  Result := '';  
+    match := True;
+    for i := 0 to Length(ACookieKey) - 1 do
+      if LowerCase(StrValue[first + i]) <> LowerCase(ACookieKey[i + 1]) then
+      begin
+        match := False;
+        Break;
+      end;
+
+    if match then
+    begin
+      AValue := CookieValue(StrValue, valueStart, trimValue);
+      Exit(True);
+    end;
+  end;
+
+  AValue := '';
+  Result := False;
 end;
 
 procedure TCookiesList.Append (ACookie : String);
@@ -150,24 +228,28 @@ begin
 end;
 
 function TCookiesList.Has (ACookieKey : String) : Boolean;
+var
+  itemValue : String;
 begin
-  Result := Search(ACookieKey) <> '';
+  Result := Search(ACookieKey, itemValue);
 end;
 
 function TCookiesList.Value (ACookieKey : String) : String;
 begin
-  Result := Search(ACookieKey);
+  Search(ACookieKey, Result);
 end;
 
 function TCookiesList.FormatCookie : String;
 var
-  CookieStr : String;
+  CookieStr, itemKey, itemValue : String;
 begin
   Result := '';
 
   for CookieStr in FCookies do
   begin
-    Result := Result + CookieStr + ';';
+    Split(CookieStr, itemKey, itemValue);
+    if itemKey <> '' then
+      Result := Result + itemKey + '=' + itemValue + ';';
   end;  
 end;
 

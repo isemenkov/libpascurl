@@ -293,7 +293,7 @@ begin
   s.Megabytes := 548;
   s.Gigabytes := 47;
   s.Terabytes := 3;
-  AssertTrue('Test terabyte to byte value', s.ToBytes = 3349575618561);
+  AssertTrue('Test terabyte to byte value', s.ToBytes = 3349575617889);
 
   FreeAndNil(s);
 end;

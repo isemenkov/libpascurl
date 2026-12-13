@@ -88,7 +88,7 @@ end;
 function TModuleRedirect.GetTotalTime : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_REDIRECT_TIME, 
+  Result.Microseconds := GetTimeValue(CURLINFO_REDIRECT_TIME, 
     CURLINFO_REDIRECT_TIME_T);
 end;
 

@@ -78,7 +78,7 @@ begin
         not TModuleRequest(userdata).FResolverFunction(resolver_state));
   end else
   begin
-    Result := 1;
+    Result := 0;
   end;
 end;
 
@@ -87,8 +87,15 @@ procedure TModuleRequest.SetResolverStartFunction (ACallback :
 begin
   FResolverFunction := ACallback;
 
+  if not Assigned(ACallback) then
+  begin
+    Option(CURLOPT_RESOLVER_START_FUNCTION, Pointer(nil));
+    Option(CURLOPT_RESOLVER_START_DATA, Pointer(nil));
+    Exit;
+  end;
+
   Option(CURLOPT_RESOLVER_START_DATA, Pointer(Self));
-  Option(CURLOPT_RESOLVER_START_FUNCTION, 
+  Option(CURLOPT_RESOLVER_START_FUNCTION,
     @TModuleRequest.ResolverStartFunctionCallback);
 end;
 

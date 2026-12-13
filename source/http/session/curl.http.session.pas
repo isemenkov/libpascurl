@@ -184,6 +184,7 @@ begin
   
   FreeAndNil(FProtocols);
   FreeAndNil(FWriter);
+  FreeAndNil(FHeader);
   FreeAndNil(FRequest);
   FreeAndNil(FOptions);
   FreeAndNil(FRedirect);
@@ -202,6 +203,8 @@ end;
 function THTTP.TSession.Get : TResponse;
 begin
   FRequest.Method := TMethod.GET;
+  FBuffer.Clear;
+  FHeadersList.Clear;
   FReader.InitUpload;
   
   Result := TResponse.Create(Handle, ErrorsStorage, MemoryBuffer, 
@@ -211,13 +214,13 @@ end;
 procedure THTTP.TSession.SetFailOnError (AFail : Boolean);
 begin
   FErrorsStack.Push(curl_easy_setopt(Handle, CURLOPT_FAILONERROR,
-    Longint(AFail)));
+    curl_long(Ord(AFail))));
 end;
 
 procedure THTTP.TSession.SetKeepSendingOnError (AKeepSending : Boolean);
 begin
   FErrorsStack.Push(curl_easy_setopt(Handle, CURLOPT_KEEP_SENDING_ON_ERROR,
-    Longint(AKeepSending)));
+    curl_long(Ord(AKeepSending))));
 end;
 
 end.

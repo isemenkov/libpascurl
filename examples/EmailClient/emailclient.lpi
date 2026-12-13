@@ -43,7 +43,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <OtherUnitFiles Value="../../source"/>
+      <OtherUnitFiles Value="../../source/http/session;../../source/http/response;../../source;../../source/curl/session;../../source/curl;../../source/curl/utils;../../pascalutils/source;../../source/curl/response;../../source/http/session/property_modules;../../source/curl/session/property_modules;../../libpasc-algorithms/source;../../source/http/response/property_modules;../../source/curl/response/property_modules"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
   </CompilerOptions>

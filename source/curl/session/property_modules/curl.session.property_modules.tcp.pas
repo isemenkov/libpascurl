@@ -112,12 +112,12 @@ end;
 
 procedure TModuleTCP.SetKeepAliveIdle (ATimeout : TTimeInterval);
 begin
-  Option(CURLOPT_TCP_KEEPIDLE, Longint(ATimeout.Seconds));
+  Option(CURLOPT_TCP_KEEPIDLE, Longint(ATimeout.ToSeconds));
 end;
 
 procedure TModuleTCP.SetKeepAliveInterval (ATimeout : TTimeInterval);
 begin
-  Option(CURLOPT_TCP_KEEPINTVL, Longint(ATimeout.Seconds));
+  Option(CURLOPT_TCP_KEEPINTVL, Longint(ATimeout.ToSeconds));
 end;
 
 end.

@@ -168,8 +168,8 @@ const
     { CURLE_RANGE_ERROR }
     'The server does not support or accept range requests.',
 
-    { CURLE_HTTP_POST_ERROR }
-    'Mainly occurs due to internal confusion.',
+    { CURLE_OBSOLETE34 }
+    'These error codes will never be returned.',
 
     { CURLE_SSL_CONNECT_ERROR }
     'A problem occurred somewhere in the SSL/TLS handshake.',
@@ -190,8 +190,8 @@ const
     { CURLE_OBSOLETE40 }
     'These error codes will never be returned.',
 
-    { CURLE_FUNCTION_NOT_FOUND }
-    'Function not found.',
+    { CURLE_OBSOLETE41 }
+    'These error codes will never be returned.',
 
     { CURLE_ABORTED_BY_CALLBACK }
     'Aborted by callback.',
@@ -212,10 +212,10 @@ const
     'Too many redirects.',
 
     { CURLE_UNKNOWN_OPTION }
-    'An option passed to libcurl is not recognized/known.',
+    'An option passed to libcurl is malformed (e.g. a telnet option string).',
 
-    { CURLE_TELNET_OPTION_SYNTAX }
-    'A telnet option string was Illegally formatted.',
+    { CURLE_SETOPT_OPTION_SYNTAX }
+    'An option passed to libcurl is malformed (e.g. a telnet option string).',
 
     { CURLE_OBSOLETE50 }
     'These error codes will never be returned.',
@@ -248,7 +248,6 @@ const
     { CURLE_SSL_CIPHER }
     'Couldn''t use specified cipher.',
 
-    { CURLE_SSL_CACERT }
     { CURLE_PEER_FAILED_VERIFICATION }
     'The remote server''s SSL certificate or SSH md5 fingerprint was deemed '  +
     'not OK.',
@@ -256,8 +255,8 @@ const
     { CURLE_BAD_CONTENT_ENCODING }
     'Unrecognized transfer encoding.',
 
-    { CURLE_LDAP_INVALID_URL }
-    'Invalid LDAP URL.',
+    { CURLE_OBSOLETE62 }
+    'These error codes will never be returned.',
 
     { CURLE_FILESIZE_EXCEEDED }
     'Maximum file size exceeded.',
@@ -296,11 +295,11 @@ const
     { CURLE_TFTP_NOSUCHUSER }
     'This error should never be returned by a properly functioning TFTP server.',
 
-    { CURLE_CONV_FAILED }
-    'Character conversion failed.',
+    { CURLE_OBSOLETE75 }
+    'These error codes will never be returned.',
 
-    { CURLE_CONV_REQD }
-    'Caller must register conversion callbacks.',
+    { CURLE_OBSOLETE76 }
+    'These error codes will never be returned.',
 
     { CURLE_SSL_CACERT_BADFILE }
     'Problem with reading the SSL CA cert.',
@@ -367,6 +366,19 @@ const
     { CURLE_PROXY }
     'Proxy handshake error.',
 
+    { CURLE_SSL_CLIENTCERT }
+    'SSL Client Certificate required.',
+
+    { CURLE_UNRECOVERABLE_POLL }
+    'An internal call to poll() or select() returned error that is not '      +
+    'recoverable.',
+
+    { CURLE_TOO_LARGE }
+    'A value or data field grew larger than allowed.',
+
+    { CURLE_ECH_REQUIRED }
+    'ECH was attempted but failed.',
+
     { CURL_LAST }
     ''
   );
@@ -384,7 +396,12 @@ procedure TErrorsStack.Push(AError: CURLcode);
 begin
   if AError <> CURLE_OK then
   begin
-    Push(ErrorsMessages[AError]);
+    { A newer libcurl may return codes this table does not know yet. }
+    if (Ord(AError) >= Ord(Low(ErrorsMessages))) and
+      (Ord(AError) < Ord(High(ErrorsMessages))) then
+      Push(ErrorsMessages[AError])
+    else
+      Push(String(curl_easy_strerror(AError)));
   end;
 
   if FErrorBuffer[0] <> #0 then

@@ -9,6 +9,8 @@ supporting HTTP, HTTPS, FTP, FTPS, GOPHER, TFTP, SCP, SFTP, SMB, TELNET, DICT, L
 
 * [Requierements](#requirements)
 * [Installation](#installation)
+* [Tests](#tests)
+* [Benchmarks](#benchmarks)
 * [Usage](#usage)
 * [Examples](#examples)
 * [Bindings](#bindings)
@@ -27,6 +29,7 @@ supporting HTTP, HTTPS, FTP, FTPS, GOPHER, TFTP, SCP, SFTP, SMB, TELNET, DICT, L
 
 ### Requirements
 
+* [libcurl](https://curl.se/libcurl/) (bindings follow the libcurl 8.24.0 headers; older libcurl versions work as long as only the API they provide is used)
 * [Embarcadero (R) Rad Studio](https://www.embarcadero.com)
 * [Free Pascal Compiler](http://freepascal.org)
 * [Lazarus IDE](http://www.lazarus.freepascal.org/) (optional)
@@ -38,12 +41,36 @@ Library is tested for
 - Embarcadero (R) Delphi 10.3 on Windows 7 Service Pack 1 (Version 6.1, Build 7601, 64-bit Edition)
 - FreePascal Compiler (3.2.0) and Lazarus IDE (2.0.10) on Ubuntu Linux 5.8.0-33-generic x86_64
 - Lazarus 2.2RC2 and the latest curl from brew package manager on MacOS (by [Björn Lindh](https://github.com/slicke))
+- FreePascal Compiler (3.2.2) and Lazarus IDE (4.8) with libcurl 8.24.0 on Arch Linux x86_64
 
 
 
 ### Installation
 
 Get the sources and add the *source* directory to the project search path. For FPC add the *source* directory to the *fpc.cfg* file.
+
+
+
+### Tests
+
+The unit tests use the fpcunit console runner and do not need network access: transfers use `file://` URLs and an in-process HTTP server on `127.0.0.1`.
+
+```
+git submodule update --init --recursive
+unit-tests/run-tests.sh
+```
+
+`run-tests.sh` builds with plain `fpc` (no Lazarus needed), runs all tests and reports heaptrc leaks; set `LEAK_CHECK=1` to fail on leaks. `unit-tests/build-examples.sh` checks that the examples compile. With Lazarus installed, `lazbuild unit-tests/libpascurl_testproject.lpi` also works.
+
+
+
+### Benchmarks
+
+```
+benchmarks/run-benchmarks.sh [scale]
+```
+
+Builds `benchmarks/libpascurl_benchmark.lpr` with `fpc -O3` and prints time, heap allocations per operation and heap bytes left allocated after each benchmark. HTTP benchmarks use the in-process test server on `127.0.0.1`, so no network access is needed. Allocations count only the Free Pascal heap; memory libcurl allocates with `malloc` (for example `curl_slist` nodes) is not counted.
 
 
 
@@ -69,33 +96,33 @@ Add the unit you want to use to the `uses` clause.
 
 ```pascal
   uses
-    libpascurl;
+    Classes, SysUtils, libpascurl;
 
   var
     handle : CURL;
     effectiveUrl, contentType, ip : PChar;
-    responseCode, headerSize : Longint;
-    contentLength, totalTime : Longword;
+    responseCode, headerSize : curl_long;     { C 'long' }
+    contentLength, totalTime : curl_off_t;    { C 'curl_off_t' }
     buffer : TStringStream;
 
-  function WriteFunctionCallback (ptr : PChar; size : LongWord;
-    nmemb : LongWord; data : Pointer)
+  function WriteFunctionCallback (ptr : PChar; size : size_t;
+    nmemb : size_t; data : Pointer) : size_t; cdecl;
   begin
-    buffer.WriteString(string(ptr)); 
+    TStringStream(data).WriteBuffer(ptr^, size * nmemb);
+    Result := size * nmemb;
   end;
 
   begin
     curl_global_init(CURL_GLOBAL_ALL);
-    curl_easy_setopt(handle, CURLOPT_URL, PChar('https://example.dev');
-    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, @WriteFunctionCallback);
+    handle := curl_easy_init;
     buffer := TStringStream.Create('');
 
-    if curl_easy_perform = CURLE_OK then
+    curl_easy_setopt(handle, CURLOPT_URL, PChar('https://example.dev'));
+    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, @WriteFunctionCallback);
+    curl_easy_setopt(handle, CURLOPT_WRITEDATA, Pointer(buffer));
+
+    if curl_easy_perform(handle) = CURLE_OK then
     begin
-      New(effectiveUrl);
-      New(contentType);
-      New(ip);
-  
       curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, @effectiveUrl);
       curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, @responseCode);
       curl_easy_getinfo(handle, CURLINFO_HEADER_SIZE, @headerSize);
@@ -107,17 +134,18 @@ Add the unit you want to use to the `uses` clause.
       writeln('URL: ':20,                 effectiveUrl);
       writeln('Response code: ':20,       responseCode);
       writeln('Header size, kB: ':20,     FormatFloat('0.00', headerSize / 1024));
-      writeln('Content type: ',           contentType);
+      writeln('Content type: ':20,        contentType);
       writeln('Content length, kB: ':20,  FormatFloat('0.00', contentLength / 1024));
       writeln('IP: ':20,                  ip);
-      writeln('Total time, ms: ':20,      totalTime);
+      writeln('Total time, ms: ':20,      totalTime div 1000);
       writeln('==== Content ====');
       writeln(buffer.DataString);
     end;
 
-    curl_global_cleanup; 
-
-  end;
+    buffer.Free;
+    curl_easy_cleanup(handle);
+    curl_global_cleanup;
+  end.
 ```
 
 

@@ -62,7 +62,7 @@ type
         LongWord of object;
 
       { Set callback for seek uploading data buffer. }
-      TSeekFunction = function (AOffset : LongWord; APosition : TSeekPosition) : 
+      TSeekFunction = function (AOffset : Int64; APosition : TSeekPosition) :
         TSeekResult;
   public
     constructor Create (ACURL : libpascurl.CURL; AErrorsStack : PErrorsStack;
@@ -72,20 +72,20 @@ type
     procedure InitUpload;
   public
     const
-      MIN_BUFFER_SIZE                                      = 1024;
-      MAX_BUFFER_SIZE                                      = CURL_MAX_READ_SIZE;
+      MIN_BUFFER_SIZE                                      = 16 * 1024;
+      MAX_BUFFER_SIZE                                      = 2 * 1024 * 1024;
   protected
     FBuffer : PMemoryBuffer; 
-    FBufferOffset : LongWord;
+    FBufferOffset : Int64;
     FUploadFunction : TUploadFunction;
     FSeekFunction : TSeekFunction;
 
-    { Set preferred receive buffer size. }
+    { Set preferred upload buffer size. }
     procedure SetBufferSize (ASize : TDataSize);
   protected
-    { Set preferred receive buffer size.
-      Specifying your preferred size (in bytes) for the receive buffer in 
-      libcurl. The maximum buffer size allowed to be set is MAX_BUFFER_SIZE. }
+    { Set preferred upload buffer size.
+      Specifying your preferred size (in bytes) for the upload buffer in
+      libcurl. The allowed range is MIN_BUFFER_SIZE .. MAX_BUFFER_SIZE. }
     property BufferSize : TDataSize write SetBufferSize;  
 
     { Read callback for data uploads.
@@ -109,12 +109,12 @@ type
     property SeekCallback : TSeekFunction read FSeekFunction
       write FSeekFunction;
   private
-    class function UploadFunctionCallback (APtr : PChar; ASize : LongWord;
-        ANmemb : LongWord; AData : Pointer) : LongWord; static; cdecl;
-    class function SeekFunctionCallback (APtr : Pointer; AOffset : LongWord;
+    class function UploadFunctionCallback (APtr : PChar; ASize : size_t;
+        ANmemb : size_t; AData : Pointer) : size_t; static; cdecl;
+    class function SeekFunctionCallback (APtr : Pointer; AOffset : curl_off_t;
       AOrigin : Integer) : Integer; static; cdecl;
-    function UploadFunction (APtr : PChar; ASize : LongWord) : LongWord; 
-    function SeekFunction (AOffset : LongWord; APosition : TSeekPosition) : 
+    function UploadFunction (APtr : PChar; ASize : LongWord) : LongWord;
+    function SeekFunction (AOffset : Int64; APosition : TSeekPosition) :
       TSeekResult;
   end;
 
@@ -122,8 +122,8 @@ implementation
 
 { TModuleReader }
 
-class function TModuleReader.UploadFunctionCallback (APtr : PChar; ASize : 
-    LongWord; ANmemb : LongWord; AData : Pointer) : LongWord; cdecl;
+class function TModuleReader.UploadFunctionCallback (APtr : PChar; ASize :
+    size_t; ANmemb : size_t; AData : Pointer) : size_t; cdecl;
 begin
   if Assigned(TModuleReader(AData).FUploadFunction) then
   begin
@@ -135,7 +135,7 @@ begin
 end;
 
 class function TModuleReader.SeekFunctionCallback (APtr : Pointer; AOffset :
-  LongWord; AOrigin : Integer) : Integer; cdecl;
+  curl_off_t; AOrigin : Integer) : Integer; cdecl;
 begin
   if Assigned(TModuleReader(APtr).FSeekFunction) then
   begin
@@ -165,45 +165,65 @@ end;
 function TModuleReader.UploadFunction (APtr : PChar; ASize : LongWord) :
     LongWord;
 var
-  size : LongWord;
-  dataptr : Pointer;
+  size : Int64;
 begin
   size := FBuffer^.GetBufferDataSize - FBufferOffset;
-  if size > 0 then
+  if size > ASize then
   begin
-    dataptr := FBuffer^.GetBufferData;
-    Move(dataptr, APtr, size);
+    size := ASize;
   end;
-  Result := size;
+
+  if size <= 0 then
+  begin
+    Exit(0);
+  end;
+
+  Move(PByte(FBuffer^.GetBufferData)[FBufferOffset], APtr^, size);
+  Inc(FBufferOffset, size);
+  Result := LongWord(size);
 end;
 
-function TModuleReader.SeekFunction (AOffset : LongWord; APosition : 
+function TModuleReader.SeekFunction (AOffset : Int64; APosition :
   TSeekPosition) : TSeekResult;
+var
+  offset : Int64;
 begin
   case APosition of
-    FROM_BEGIN :   begin FBufferOffset := AOffset; end;
-    FROM_CURRENT : begin Inc(FBufferOffset, AOffset); end;
-    FROM_END :     begin FBufferOffset := FBuffer^.GetBufferDataSize - AOffset;
-      end;
+    FROM_BEGIN :   offset := AOffset;
+    FROM_CURRENT : offset := FBufferOffset + AOffset;
+    FROM_END :     offset := FBuffer^.GetBufferDataSize + AOffset;
+  else
+    Exit(SEEK_FAIL);
   end;
+
+  if (offset < 0) or (offset > FBuffer^.GetBufferDataSize) then
+  begin
+    Exit(SEEK_FAIL);
+  end;
+
+  FBufferOffset := offset;
   Result := SEEK_OK;
 end;
 
 procedure TModuleReader.SetBufferSize (ASize : TDataSize);
+var
+  size : Int64;
 begin
-  if ASize.Bytes < MIN_BUFFER_SIZE then
+  size := ASize.ToBytes;
+  if size < MIN_BUFFER_SIZE then
   begin
-    ASize.Bytes := MIN_BUFFER_SIZE;
-  end else if ASize.Bytes > MAX_BUFFER_SIZE then
+    size := MIN_BUFFER_SIZE;
+  end else if size > MAX_BUFFER_SIZE then
   begin
-    ASize.Bytes := MAX_BUFFER_SIZE;
+    size := MAX_BUFFER_SIZE;
   end;
 
-  Option(CURLOPT_BUFFERSIZE, Longint(ASize.Bytes));
+  Option(CURLOPT_UPLOAD_BUFFERSIZE, Longint(size));
 end;
 
 procedure TModuleReader.InitUpload;
 begin
+  FBufferOffset := 0;
   Option(CURLOPT_INFILESIZE_LARGE, Int64(FBuffer^.GetBufferDataSize));
 end;
 

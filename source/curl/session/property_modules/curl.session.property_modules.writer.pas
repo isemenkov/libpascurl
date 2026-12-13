@@ -73,8 +73,8 @@ type
     property BufferSize : TDataSize write SetBufferSize;
 
   private
-    class function DownloadFunctionCallback (APtr : PChar; ASize : LongWord;
-      ANmemb : LongWord; AData : Pointer) : LongWord; static; cdecl;
+    class function DownloadFunctionCallback (APtr : PChar; ASize : size_t;
+      ANmemb : size_t; AData : Pointer) : size_t; static; cdecl;
     function DownloadFunction (APtr : PChar; ASize : LongWord) : LongWord;
   end;
 
@@ -82,8 +82,8 @@ implementation
 
 { TModuleWriter }
 
-class function TModuleWriter.DownloadFunctionCallback (APtr : PChar; ASize : 
-  LongWord; ANmemb : LongWord; AData : Pointer) : LongWord; cdecl;
+class function TModuleWriter.DownloadFunctionCallback (APtr : PChar; ASize :
+  size_t; ANmemb : size_t; AData : Pointer) : size_t; cdecl;
 begin
   if Assigned(TModuleWriter(AData).FDownloadFunction) then
   begin
@@ -107,7 +107,7 @@ end;
 function TModuleWriter.DownloadFunction (APtr : PChar; ASize : LongWord) : 
   LongWord;
 var
-  size : Cardinal;
+  size : Int64;
 begin
   size := FBuffer^.GetBufferDataSize;
   Move(APtr^, FBuffer^.GetAppendBuffer(ASize)^, ASize);
@@ -116,16 +116,19 @@ begin
 end;
 
 procedure TModuleWriter.SetBufferSize (ASize : TDataSize);
+var
+  size : Int64;
 begin
-  if ASize.Bytes < MIN_BUFFER_SIZE then
+  size := ASize.ToBytes;
+  if size < MIN_BUFFER_SIZE then
   begin
-    ASize.Bytes := MIN_BUFFER_SIZE;
-  end else if ASize.Bytes > MAX_BUFFER_SIZE then
+    size := MIN_BUFFER_SIZE;
+  end else if size > MAX_BUFFER_SIZE then
   begin
-    ASize.Bytes := MAX_BUFFER_SIZE;
+    size := MAX_BUFFER_SIZE;
   end;
 
-  Option(CURLOPT_BUFFERSIZE, Longint(ASize.Bytes));
+  Option(CURLOPT_BUFFERSIZE, Longint(size));
 end;
 
 end.

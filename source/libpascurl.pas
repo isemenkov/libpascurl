@@ -33,12 +33,29 @@ unit libpascurl;
 interface
 
 uses
-  Classes, SysUtils, Types{$IF DEFINED(LINUX) OR DEFINED(DARWIN)}, Sockets, BaseUnix{$ELSE}, WinSock
+  Classes, SysUtils, Types{$IFDEF FPC}, ctypes{$ENDIF}
+  {$IF DEFINED(LINUX) OR DEFINED(DARWIN)}, Sockets, BaseUnix{$ELSE}, WinSock
   {$IFEND};
 
 {$IFDEF FPC}
   {$PACKRECORDS C}
+  {$PACKENUM 4}
+{$ELSE}
+  {$MINENUMSIZE 4}
 {$ENDIF}
+
+type
+  { C 'long' is 32-bit on Windows and 64-bit on 64-bit Unix (LP64). }
+  curl_long = {$IFDEF FPC}clong{$ELSE}LongInt{$ENDIF};
+  curl_ulong = {$IFDEF FPC}culong{$ELSE}LongWord{$ENDIF};
+  pcurl_long = ^curl_long;
+  size_t = NativeUInt;
+  psize_t = ^size_t;
+  curl_off_t = Int64;
+  pcurl_off_t = ^curl_off_t;
+  curl_time_t = {$IF DEFINED(WINDOWS) OR DEFINED(MSWINDOWS)}Int64
+    {$ELSE}curl_long{$IFEND};
+  pcurl_time_t = ^curl_time_t;
 
 const
   {$IFDEF FPC}
@@ -89,7 +106,7 @@ const
   CURL_PROGRESSFUNC_CONTINUE                                        = $10000001;
 
   { The maximum receive buffer size configurable via CURLOPT_BUFFERSIZE. }
-  CURL_MAX_READ_SIZE                                                = 524288;
+  CURL_MAX_READ_SIZE                                       = 10 * 1024 * 1024;
 
   { Tests have proven that 20K is a very bad buffer size for uploads on
     Windows, while 16K for some odd reason performed a lot better.
@@ -108,6 +125,17 @@ const
     will signal libcurl to pause receiving on the current transfer. }
   CURL_WRITEFUNC_PAUSE                                              = $10000001;
 
+  { This is a magic return code for the write callback that, when returned,
+    will signal an error from the callback. }
+  CURL_WRITEFUNC_ERROR                                              = $FFFFFFFF;
+
+  { CURLFOLLOW_* are values for the CURLOPT_FOLLOWLOCATION option }
+  CURLFOLLOW_ALL           { generic follow redirects }             = 1;
+  CURLFOLLOW_OBEYCODE      { do not use the custom method in the }  = 2;
+                           { follow-up request if the HTTP code }
+                           { instructs so (301, 302, 303) }
+  CURLFOLLOW_FIRSTONLY     { only use the custom method in the }    = 3;
+                           { first request, always reset in the next }
   CURLFINFOFLAG_KNOWN_FILENAME                                      = 1 shl 0;
   CURLFINFOFLAG_KNOWN_FILETYPE                                      = 1 shl 1;
   CURLFINFOFLAG_KNOWN_TIME                                          = 1 shl 2;
@@ -152,6 +180,13 @@ const
     want to abort the request }
   CURL_TRAILERFUNC_ABORT                                            = 1;
 
+  { Return code for when the pre-request callback has terminated without
+    any errors }
+  CURL_PREREQFUNC_OK                                                = 0;
+  { Return code for when the pre-request callback wants to abort the
+    request }
+  CURL_PREREQFUNC_ABORT                                             = 1;
+
   { The return code from the sockopt_callback can signal information back
     to libcurl: }
   CURL_SOCKOPT_OK                                                   = 0;
@@ -188,11 +223,21 @@ const
   CURLAUTH_DIGEST_IE                                       = Cardinal(1 shl 4);
   CURLAUTH_NTLM_WB                                         = Cardinal(1 shl 5);
   CURLAUTH_BEARER                                          = Cardinal(1 shl 6);
+  CURLAUTH_AWS_SIGV4                                       = Cardinal(1 shl 7);
+  CURLAUTH_HTTPSIG                                         = Cardinal(1 shl 8);
   CURLAUTH_ONLY                                            = Cardinal(1 shl 31);
-  CURLAUTH_ANY                   = (Not CURLAUTH_DIGEST_IE);
-  CURLAUTH_ANYSAFE               = (Not (CURLAUTH_BASIC or CURLAUTH_DIGEST_IE));
+  CURLAUTH_GSSNEGOTIATE                                    = CURLAUTH_NEGOTIATE;
+  CURLAUTH_ANY      = Cardinal(Not (CURLAUTH_DIGEST_IE or CURLAUTH_HTTPSIG));
+  CURLAUTH_ANYSAFE  = Cardinal(Not (CURLAUTH_BASIC or CURLAUTH_DIGEST_IE or
+    CURLAUTH_HTTPSIG));
 
-  CURLSSH_AUTH_ANY            { all types supported by the server } = (Not 0);
+  { Values for the CURLOPT_HTTPSIG_ALGORITHM option }
+  CURLHTTPSIG_NONE                                                  = 0;
+  CURLHTTPSIG_ED25519                                               = 1;
+  CURLHTTPSIG_HMAC_SHA256                                           = 2;
+
+  CURLSSH_AUTH_ANY            { all types supported by the server }
+                                                       = Cardinal($FFFFFFFF);
   CURLSSH_AUTH_NONE           { none allowed, silly but complete }  = 0;
   CURLSSH_AUTH_PUBLICKEY        { public/private key files }        = 1 shl 0;
   CURLSSH_AUTH_PASSWORD         { password }                        = 1 shl 1;
@@ -234,6 +279,13 @@ const
    operating system. Currently implemented under MS-Windows. }
   CURLSSLOPT_NATIVE_CA                                              = 1 shl 4;
 
+  { - CURLSSLOPT_AUTO_CLIENT_CERT tells libcurl to automatically locate and use
+    a client certificate for authentication. (Schannel) }
+  CURLSSLOPT_AUTO_CLIENT_CERT                                       = 1 shl 5;
+
+  { If possible, send data using TLS 1.3 early data }
+  CURLSSLOPT_EARLYDATA                                              = 1 shl 6;
+
   { The default connection attempt delay in milliseconds for happy eyeballs.
     CURLOPT_HAPPY_EYEBALLS_TIMEOUT_MS.3 and happy-eyeballs-timeout-ms.d document
     this value, keep them in sync. }
@@ -251,6 +303,13 @@ const
   CURLALTSVC_H1                                                     = 1 shl 3;
   CURLALTSVC_H2                                                     = 1 shl 4;
   CURLALTSVC_H3                                                     = 1 shl 5;
+
+  { CURLULFLAG_* are bits for the CURLOPT_UPLOAD_FLAGS option }
+  CURLULFLAG_ANSWERED                                               = 1 shl 0;
+  CURLULFLAG_DELETED                                                = 1 shl 1;
+  CURLULFLAG_DRAFT                                                  = 1 shl 2;
+  CURLULFLAG_FLAGGED                                                = 1 shl 3;
+  CURLULFLAG_SEEN                                                   = 1 shl 4;
 
   { CURLPROTO_ defines are for the CURLOPT_*PROTOCOLS options }
   CURLPROTO_HTTP                                                    = 1 shl 0;
@@ -282,7 +341,8 @@ const
   CURLPROTO_SMB                                                     = 1 shl 26;
   CURLPROTO_SMBS                                                    = 1 shl 27;
   CURLPROTO_MQTT                                                    = 1 shl 28;
-  CURLPROTO_ALL                 { enable everything }               = (Not 0);
+  CURLPROTO_GOPHERS                                                 = 1 shl 29;
+  CURLPROTO_ALL                 { enable everything }       = Cardinal($FFFFFFFF);
 
   { long may be 32 or 64 bits, but we should never depend on anything else
     but 32 }
@@ -319,7 +379,14 @@ const
   CURL_REDIR_POST_ALL = CURL_REDIR_POST_301 or CURL_REDIR_POST_302 or
     CURL_REDIR_POST_303;
 
-  CURL_ZERO_TERMINATED                                           = Cardinal(-1);
+  CURL_ZERO_TERMINATED                                         = High(NativeUInt);
+
+  { bits for the CURLOPT_MIME_OPTIONS option }
+  CURLMIMEOPT_FORMESCAPE      { Use backslash-escaping for forms. } = 1 shl 0;
+
+  { flags for curl_blob.flags }
+  CURL_BLOB_COPY              { tell libcurl to copy the data }     = 1;
+  CURL_BLOB_NOCOPY            { tell libcurl to NOT copy the data } = 0;
 
   CURLINFO_STRING                                                   = $100000;
   CURLINFO_LONG                                                     = $200000;
@@ -332,7 +399,8 @@ const
   CURLINFO_TYPEMASK                                                 = $f00000;
 
   CURL_GLOBAL_SSL         { no purpose since since 7.57.0 }         = 1 shl 0;
-  CURL_GLOBAL_WIN32                                                 = 1 shl 1;
+  CURL_GLOBAL_WINSOCK                                               = 1 shl 1;
+  CURL_GLOBAL_WIN32                                       = CURL_GLOBAL_WINSOCK;
   CURL_GLOBAL_ALL                        = CURL_GLOBAL_SSL or CURL_GLOBAL_WIN32;
   CURL_GLOBAL_NOTHING                                               = 0;
   CURL_GLOBAL_DEFAULT                                         = CURL_GLOBAL_ALL;
@@ -372,6 +440,8 @@ const
   CURL_VERSION_ZSTD       { zstd features are present }             = 1 shl 26;
   CURL_VERSION_UNICODE    { Unicode support on Windows }            = 1 shl 27;
   CURL_VERSION_HSTS       { HSTS is supported }                     = 1 shl 28;
+  CURL_VERSION_GSASL      { libgsasl is supported }                 = 1 shl 29;
+  CURL_VERSION_THREADSAFE { libcurl API is thread-safe }            = 1 shl 30;
 
   CURLPAUSE_RECV                                                    = 1 shl 0;
   CURLPAUSE_RECV_CONT                                               = 0;
@@ -409,6 +479,15 @@ const
   CURL_PUSH_DENY                                                    = 1;
   CURL_PUSH_ERROROUT      { added in 7.72.0 }                       = 2;
 
+  { notification types for CURLMOPT_NOTIFYFUNCTION }
+  CURLMNOTIFY_INFO_READ                                             = 0;
+  CURLMNOTIFY_EASY_DONE                                             = 1;
+
+  { bits for the CURLMOPT_NETWORK_CHANGED option }
+  CURLMNWC_CLEAR_ALL                                                = 1 shl 0;
+  CURLMNWC_CLEAR_CONNS                                              = 1 shl 1;
+  CURLMNWC_CLEAR_DNS                                                = 1 shl 2;
+
   CURLU_DEFAULT_PORT      { return default port number }            = 1 shl 0;
   CURLU_NO_DEFAULT_PORT   { act as if no port number was set, }     = 1 shl 1;
                           { if the port number matches the default }
@@ -423,6 +502,33 @@ const
   CURLU_GUESS_SCHEME      { legacy curl-style guessing }            = 1 shl 9;
   CURLU_NO_AUTHORITY      { Allow empty authority when the scheme } = 1 shl 10;
                           { is unknown. }
+  CURLU_ALLOW_SPACE       { Allow spaces in the URL }               = 1 shl 11;
+  CURLU_PUNYCODE          { get the hostname in punycode }          = 1 shl 12;
+  CURLU_PUNY2IDN          { punycode => IDN conversion }            = 1 shl 13;
+  CURLU_GET_EMPTY         { allow empty queries and fragments }     = 1 shl 14;
+                          { when extracting the URL or the }
+                          { components }
+  CURLU_NO_GUESS_SCHEME   { for get, do not accept a guess }        = 1 shl 15;
+
+  { flag bits for curl_easy_header() / curl_easy_nextheader() origin }
+  CURLH_HEADER            { plain server header }                   = 1 shl 0;
+  CURLH_TRAILER           { trailers }                              = 1 shl 1;
+  CURLH_CONNECT           { CONNECT headers }                       = 1 shl 2;
+  CURLH_1XX               { 1xx headers }                           = 1 shl 3;
+  CURLH_PSEUDO            { pseudo headers }                        = 1 shl 4;
+
+  { flag bits for curl_ws_frame.flags and curl_ws_send() }
+  CURLWS_TEXT                                                       = 1 shl 0;
+  CURLWS_BINARY                                                     = 1 shl 1;
+  CURLWS_CONT                                                       = 1 shl 2;
+  CURLWS_CLOSE                                                      = 1 shl 3;
+  CURLWS_PING                                                       = 1 shl 4;
+  CURLWS_OFFSET                                                     = 1 shl 5;
+  CURLWS_PONG                                                       = 1 shl 6;
+
+  { bits for the CURLOPT_WS_OPTIONS option }
+  CURLWS_RAW_MODE                                                   = 1 shl 0;
+  CURLWS_NOAUTOPONG                                                 = 1 shl 1;
 
   { CURLHSTS_* are bits for the CURLOPT_HSTS option }
   CURLHSTS_ENABLE                                                   = 1 shl 0;
@@ -432,19 +538,33 @@ type
   CURL = type Pointer;
   CURLSH = type Pointer;
   CURLM = type Pointer;
-  curl_socket_t = type Integer;
-  curl_off_t = type Longint;
+  pCURL = ^CURL;
+  curl_socket_t = {$IF DEFINED(WINDOWS) OR DEFINED(MSWINDOWS)}NativeUInt
+    {$ELSE}Integer{$IFEND};
 
+  { struct curl_blob, used by the CURLOPTTYPE_BLOB options }
+  pcurl_blob = ^curl_blob;
+  curl_blob = record
+    data : Pointer;
+    len : size_t;
+    flags : Cardinal;                 { bit 0 is defined, the rest are }
+                                      { reserved and should be left zeroes }
+  end;
+
+  pcurl_hstsentry = ^curl_hstsentry;
   curl_hstsentry = record
     name : PChar;
-    namelen : Cardinal;
-    includeSubDomains : Byte;         { unsigned int includeSubDomains:1; }
+    namelen : size_t;
+    { 'unsigned int includeSubDomains:1' followed by 'char expire[18]': with C
+      bitfield packing the char array starts on the next byte. }
+    includeSubDomains : Byte;
     expire : array [0 .. 17] of Char; { YYYYMMDD HH:MM:SS [null-terminated] }
   end;
 
+  pcurl_index = ^curl_index;
   curl_index = record
-    index : Cardinal;                 { the provided entry's "index" or count }
-    total : Cardinal;                 { total number of entries to save }  
+    index : size_t;                   { the provided entry's "index" or count }
+    total : size_t;                   { total number of entries to save }
   end;
 
   CURLSTScode = (
@@ -453,10 +573,10 @@ type
     CURLSTS_FAIL
   );
 
-  curl_hstsread_callback = function (easy : CURL; e : curl_hstsentry; userp :
-    Pointer) : CURLSTScode of object;
-  curl_hstswrite_callback = function (easy : CURL; e : curl_hstsentry; i :
-    curl_index; userp : Pointer) : CURLSTScode of object;
+  curl_hstsread_callback = function (easy : CURL; e : pcurl_hstsentry; userp :
+    Pointer) : CURLSTScode; cdecl;
+  curl_hstswrite_callback = function (easy : CURL; e : pcurl_hstsentry; i :
+    pcurl_index; userp : Pointer) : CURLSTScode; cdecl;
 
   { enum for the different supported SSL backends }
   curl_sslbackend = (
@@ -483,7 +603,8 @@ type
     CURLSSLBACKEND_AXTLS { never used since 7.63.0 }                = 10,
     CURLSSLBACKEND_MBEDTLS                                          = 11,
     CURLSSLBACKEND_MESALINK                                         = 12,
-    CURLSSLBACKEND_BEARSSL                                          = 13
+    CURLSSLBACKEND_BEARSSL                                          = 13,
+    CURLSSLBACKEND_RUSTLS                                           = 14
   );
 
   { linked-list structure for the CURLOPT_QUOTE option (and other) }
@@ -499,18 +620,18 @@ type
   curl_httppost = record
     next : ^curl_httppost;      { next entry in the list }
     name : PChar;               { pointer to allocated name }
-    namelength : Longint;       { length of name length }
+    namelength : curl_long;     { length of name length }
     contents : PChar;           { pointer to allocated data contents }
-    contentslength : Longint;   { length of contents field, see also
+    contentslength : curl_long; { length of contents field, see also
                                    CURL_HTTPPOST_LARGE }
     buffer : PChar;             { pointer to allocated buffer contents }
-    bufferLength : Longint;     { length of buffer field }
+    bufferLength : curl_long;   { length of buffer field }
     contenttype : PChar;        { Content-Type }
     contentheader : ^curl_slist;{ list of extra headers for this form }
     more : ^curl_httppost;      { if one field name has more than one
                                    file, this link should link to following
                                    files }
-    flags : Longint;            { as defined below }
+    flags : curl_long;          { as defined below }
     showfilename : PChar;       { The file name to show. If not set, the
                                    actual file name will be used (if this
                                    is a file part) }
@@ -524,20 +645,20 @@ type
   { This is the CURLOPT_PROGRESSFUNCTION callback proto. It is now considered
     deprecated but was the only choice up until 7.31.0 }
   curl_progress_callback = function (clientp : Pointer; dltotal : Double;
-    dlnow : Double; ultotal : Double; ulnow : Double) : Integer of object;
+    dlnow : Double; ultotal : Double; ulnow : Double) : Integer; cdecl;
 
   { This is the CURLOPT_XFERINFOFUNCTION callback proto. It was introduced in
     7.32.0, it avoids floating point and provides more detailed information. }
   curl_xferinfo_callback = function (clientp : Pointer; dltotal : curl_off_t;
-    dlnow : curl_off_t; ultotal : curl_off_t; ulnow : curl_off_t) : Integer
-    of object;
+    dlnow : curl_off_t; ultotal : curl_off_t; ulnow : curl_off_t) : Integer;
+    cdecl;
 
-  curl_write_callback = function (buffer : PChar; size : LongWord; nitems :
-    LongWord; outstream : Pointer) : LongWord of object;
+  curl_write_callback = function (buffer : PChar; size : size_t; nitems :
+    size_t; outstream : Pointer) : size_t; cdecl;
 
   { This callback will be called when a new resolver request is made }
   curl_resolver_start_callback = function (resolver_state : Pointer; reserved :
-    Pointer; userdata : Pointer) : Integer of object;
+    Pointer; userdata : Pointer) : Integer; cdecl;
 
   { enumeration of file types }
   curlfiletype = (
@@ -556,12 +677,12 @@ type
   curl_fileinfo = record
     filename : PChar;
     filetype : curlfiletype;
-    time : Int64;               { always zero! }
+    time : curl_time_t;         { always zero! }
     perm : Cardinal;
     uid : Integer;
     gid : Integer;
     size : curl_off_t;
-    hardlinks : Longint;
+    hardlinks : curl_long;
     strings : record
       { If some of these fields is not NULL, it is a pointer to b_data. }
       time : PChar;
@@ -573,15 +694,15 @@ type
     flags : Cardinal;
     { used internally }
     b_data : PChar;
-    b_size : LongWord;
-    b_used : LongWord;
+    b_size : size_t;
+    b_used : size_t;
   end;
 
   { if splitting of data transfer is enabled, this callback is called before
     download of an individual chunk started. Note that parameter "remains" works
     only for FTP wildcard downloading (for now), otherwise is not used }
   curl_chunk_bgn_callback = function (const transfer_info : Pointer;
-    ptr : Pointer; remains : Integer) : Longint of object;
+    ptr : Pointer; remains : Integer) : curl_long; cdecl;
 
   { If splitting of data transfer is enabled this callback is called after
     download of an individual chunk finished.
@@ -589,21 +710,28 @@ type
     Even if downloading of this chunk was skipped in CHUNK_BGN_FUNC.
     This is the reason why we don't need "transfer_info" parameter in this
     callback and we are not interested in "remains" parameter too. }
-  curl_chunk_end_callback = function (ptr : Pointer) : Longint of object;
+  curl_chunk_end_callback = function (ptr : Pointer) : curl_long; cdecl;
 
   { callback type for wildcard downloading pattern matching. If the
     string matches the pattern, return CURL_FNMATCHFUNC_MATCH value, etc. }
   curl_fnmatch_callback = function (ptr : Pointer; const pattern : PChar;
-    const str : PChar) : Integer of object;
+    const str : PChar) : Integer; cdecl;
 
   curl_seek_callback = function (instream : Pointer; offset : curl_off_t;
-    origin : Integer) : Integer of object;
+    origin : Integer) : Integer; cdecl;
 
-  curl_read_callback = function (buffer : PChar; size : LongWord;
-    nitems : LongWord; instream : Pointer) : LongWord of object;
+  curl_read_callback = function (buffer : PChar; size : size_t;
+    nitems : size_t; instream : Pointer) : size_t; cdecl;
 
   curl_trailer_callback = function (list : ppcurl_slist; userdata : Pointer) :
-    Integer of object;
+    Integer; cdecl;
+
+  { This callback is called after the connection is made but before the request
+    is sent. Return CURL_PREREQFUNC_OK to continue or CURL_PREREQFUNC_ABORT to
+    abort the request. }
+  curl_prereq_callback = function (clientp : Pointer; conn_primary_ip : PChar;
+    conn_local_ip : PChar; conn_primary_port : Integer; conn_local_port :
+    Integer) : Integer; cdecl;
 
   curlsocktype = (
     CURLSOCKTYPE_IPCXN,         { socket created for a specific IP connection }
@@ -612,7 +740,7 @@ type
   );
 
   curl_sockopt_callback = function (clientp : Pointer; curlfd : curl_socket_t;
-    purpose : curlsocktype) : Integer of object;
+    purpose : curlsocktype) : Integer; cdecl;
 
   pcurl_sockaddr = ^curl_sockaddr;
   curl_sockaddr = record
@@ -622,18 +750,20 @@ type
     addrlen : Cardinal;         { addrlen was a socklen_t type before 7.18.0 }
                                 { but it turned really ugly and painful on the }
                                 { systems that lack this type }
-    addr : {$IFDEF FPC}sockaddr
-      {$ELSE IFDEF DCC32 OR IFDEF DCC64}Pointer{$ENDIF};
+    { FPC's WinSock unit has no 'sockaddr'; its TSockAddr is the 16-byte
+      sockaddr_in, the same size as struct sockaddr. }
+    addr : {$IFDEF FPC}{$IF DEFINED(LINUX) OR DEFINED(DARWIN)}sockaddr
+      {$ELSE}TSockAddr{$IFEND}{$ELSE}array [0 .. 15] of Byte{$ENDIF};
   end;
 
   curl_opensocket_callback = function (clientp : Pointer;
-    purpose : curlsocktype; address : pcurl_sockaddr) : curl_socket_t of object;
+    purpose : curlsocktype; address : pcurl_sockaddr) : curl_socket_t; cdecl;
 
   curl_closesocket_callback = function (clientp : Pointer;
-    item : curl_socket_t) : Integer of object;
+    item : curl_socket_t) : Integer; cdecl;
 
   curlioerr = (
-   CURLEIOE_OK,                 { I/O operation successful }
+   CURLIOE_OK,                  { I/O operation successful }
    CURLIOE_UNKNOWNCMD,          { command was unknown to callback }
    CURLIOE_FAILRESTART,         { failed to restart the read }
    CURLIOE_LAST                 { never use }
@@ -645,21 +775,22 @@ type
    CURLIOCMD_LAST               { never use }
   );
 
-  curl_ioctrl_callback = function (handle : CURL; cmd : Integer;
-    clientp : Pointer) : curlioerr of object;
+  curl_ioctl_callback = function (handle : CURL; cmd : Integer;
+    clientp : Pointer) : curlioerr; cdecl;
+  curl_ioctrl_callback = curl_ioctl_callback;
 
   { The following typedef's are signatures of malloc, free, realloc, strdup and
     calloc respectively.  Function pointers of these types can be passed to the
     curl_global_init_mem() function to set user defined memory management
     callback routines. }
 
-  curl_malloc_callback = function (size : Cardinal) : Pointer of object;
-  curl_free_callback = procedure (ptr : Pointer) of object;
-  curl_realloc_callback = function (ptr : Pointer; size : Cardinal) : Pointer of
-    object;
-  curl_strdup_callback = function (const str : PChar) : PChar of object;
-  curl_calloc_callback = function (nmemb : Cardinal; size : Cardinal) : Pointer
-    of object;
+  curl_malloc_callback = function (size : size_t) : Pointer; cdecl;
+  curl_free_callback = procedure (ptr : Pointer); cdecl;
+  curl_realloc_callback = function (ptr : Pointer; size : size_t) : Pointer;
+    cdecl;
+  curl_strdup_callback = function (const str : PChar) : PChar; cdecl;
+  curl_calloc_callback = function (nmemb : size_t; size : size_t) : Pointer;
+    cdecl;
 
   { the kind of data that is passed to information_callback }
   curl_infotype = (
@@ -677,9 +808,9 @@ type
     handle : CURL;              { the handle/transfer this concerns }
     type_ : curl_infotype;      { what kind of data }
     data : PChar;               { points to the data }
-    size: Cardinal;             { size of the data pointed to }
+    size: size_t;               { size of the data pointed to }
     userptr : Pointer)          { whatever the user please }
-  : Integer of object;
+  : Integer; cdecl;
 
   (* All possible error codes from all sorts of curl functions. Future versions
    may return other values, stay prepared.
@@ -733,14 +864,14 @@ type
     CURLE_FTP_COULDNT_USE_REST, { 31 - the REST command failed }
     CURLE_OBSOLETE32,           { 32 - NOT USED }
     CURLE_RANGE_ERROR,          { 33 - RANGE "command" didn't work }
-    CURLE_HTTP_POST_ERROR,      { 34 }
+    CURLE_OBSOLETE34,           { 34 - NOT USED }
     CURLE_SSL_CONNECT_ERROR,    { 35 - wrong when connecting with SSL }
     CURLE_BAD_DOWNLOAD_RESUME,  { 36 - couldn't resume download }
     CURLE_FILE_COULDNT_READ_FILE,{ 37 }
     CURLE_LDAP_CANNOT_BIND,     { 38 }
     CURLE_LDAP_SEARCH_FAILED,   { 39 }
     CURLE_OBSOLETE40,           { 40 - NOT USED }
-    CURLE_FUNCTION_NOT_FOUND,   { 41 - NOT USED starting with 7.53.0 }
+    CURLE_OBSOLETE41,           { 41 - NOT USED starting with 7.53.0 }
     CURLE_ABORTED_BY_CALLBACK,  { 42 }
     CURLE_BAD_FUNCTION_ARGUMENT,{ 43 }
     CURLE_OBSOLETE44,           { 44 - NOT USED }
@@ -748,7 +879,7 @@ type
     CURLE_OBSOLETE46,           { 46 - NOT USED }
     CURLE_TOO_MANY_REDIRECTS,   { 47 - catch endless re-direct loops }
     CURLE_UNKNOWN_OPTION,       { 48 - User specified an unknown option }
-    CURLE_TELNET_OPTION_SYNTAX, { 49 - Malformed telnet option }
+    CURLE_SETOPT_OPTION_SYNTAX, { 49 - Malformed setopt option }
     CURLE_OBSOLETE50,           { 50 - NOT USED }
     CURLE_OBSOLETE51,           { 51 - NOT USED }
     CURLE_GOT_NOTHING,          { 52 - when this is a specific error }
@@ -760,10 +891,10 @@ type
     CURLE_OBSOLETE57,           { 57 - NOT IN USE }
     CURLE_SSL_CERTPROBLEM,      { 58 - problem with the local certificate }
     CURLE_SSL_CIPHER,           { 59 - couldn't use specified cipher }
-    CURLE_SSL_CACERT,           { 60 - problem with the CA cert (path?) }
-    CURLE_PEER_FAILED_VERIFICATION = CURLE_SSL_CACERT{%H-},
+    CURLE_PEER_FAILED_VERIFICATION, { 60 - peer's certificate or fingerprint
+                                         wasn't verified fine }
     CURLE_BAD_CONTENT_ENCODING, { 61 - Unrecognized/bad encoding }
-    CURLE_LDAP_INVALID_URL,     { 62 - Invalid LDAP URL }
+    CURLE_OBSOLETE62,           { 62 - NOT IN USE since 7.82.0 }
     CURLE_FILESIZE_EXCEEDED,    { 63 - Maximum file size exceeded }
     CURLE_USE_SSL_FAILED,       { 64 - Requested FTP SSL level failed }
     CURLE_SEND_FAIL_REWIND,     { 65 - Sending the data requires a rewind
@@ -778,12 +909,8 @@ type
     CURLE_TFTP_UNKNOWNID,       { 72 - Unknown transfer ID }
     CURLE_REMOTE_FILE_EXISTS,   { 73 - File already exists }
     CURLE_TFTP_NOSUCHUSER,      { 74 - No such user }
-    CURLE_CONV_FAILED,          { 75 - conversion failed }
-    CURLE_CONV_REQD,            { 76 - caller must register conversion
-                                     callbacks using curl_easy_setopt options
-                                     CURLOPT_CONV_FROM_NETWORK_FUNCTION,
-                                     CURLOPT_CONV_TO_NETWORK_FUNCTION, and
-                                     CURLOPT_CONV_FROM_UTF8_FUNCTION }
+    CURLE_OBSOLETE75,           { 75 - NOT IN USE since 7.82.0 }
+    CURLE_OBSOLETE76,           { 76 - NOT IN USE since 7.82.0 }
     CURLE_SSL_CACERT_BADFILE,   { 77 - could not load CACERT file, missing
                                     or wrong format }
     CURLE_REMOTE_FILE_NOT_FOUND,{ 78 - remote file not found }
@@ -817,6 +944,10 @@ type
     CURLE_HTTP3,                { 95 - An HTTP/3 layer problem }
     CURLE_QUIC_CONNECT_ERROR,   { 96 - QUIC connection error }
     CURLE_PROXY,                { 97 - proxy handshake error }
+    CURLE_SSL_CLIENTCERT,       { 98 - client-side certificate required }
+    CURLE_UNRECOVERABLE_POLL,   { 99 - poll/select returned fatal error }
+    CURLE_TOO_LARGE,            { 100 - a value/data met its maximum }
+    CURLE_ECH_REQUIRED,         { 101 - ECH tried but failed }
     CURL_LAST                   { never use! }
   );
 
@@ -860,26 +991,31 @@ type
     CURLPX_LAST                 { never use }
   );
 
-  curl_conv_callback = function (buffer : PChar; length : Cardinal) : CURLcode
-    of object;
+  curl_conv_callback = function (buffer : PChar; length : size_t) : CURLcode;
+    cdecl;
 
   curl_ssl_ctx_callback = function (curl : CURL; { easy handle }
     ssl_ctx : Pointer; { actually an OpenSSL SSL_CTX or an mbedTLS
-    mbedtls_ssl_config } userptr : Pointer) : CURLcode of object;
+    mbedtls_ssl_config } userptr : Pointer) : CURLcode; cdecl;
 
   curl_proxytype = (
     CURLPROXY_HTTP              { added in 7.10, new in 7.19.4 }    = 0,
                                 { default is to use CONNECT HTTP/1.1 }
     CURLPROXY_HTTP_1_0          { added in 7.19.4, force to use }   = 1,
                                 { CONNECT HTTP/1.0 }
-    CURLPROXY_HTTPS             { added in 7.52.0 }                 = 2,
+    CURLPROXY_HTTPS             { HTTPS but stick to HTTP/1 }       = 2,
+                                { added in 7.52.0 }
+    CURLPROXY_HTTPS2            { HTTPS and attempt HTTP/2 }        = 3,
+                                { added in 8.1.0 }
     CURLPROXY_SOCKS4            { support added in 7.15.2, enum }   = 4,
                                 { existed already in 7.10 }
     CURLPROXY_SOCKS5            { added in 7.10 }                   = 5,
     CURLPROXY_SOCKS4A           { added in 7.18.0 }                 = 6,
-    CURLPROXY_SOCKS5_HOSTNAME   { Use the SOCKS5 protocol but }     = 7
+    CURLPROXY_SOCKS5_HOSTNAME   { Use the SOCKS5 protocol but }     = 7,
                                 { pass along the host name rather }
                                 { than the IP address. added in 7.18.0 }
+    CURLPROXY_HTTPS3            { HTTPS and attempt HTTP/3 }        = 8,
+    CURLPROXY_LAST              { never use }                       = 9
   );
 
   curl_khtype = (
@@ -896,7 +1032,7 @@ type
     key : PChar;                { points to a zero-terminated string encoded }
                                 { with base64 if len is zero, otherwise to the }
                                 { "raw" data }
-    len : Cardinal;
+    len : size_t;
     keytype : curl_khtype;
   end;
 
@@ -928,7 +1064,16 @@ type
     foundkey : pcurl_khkey;    { found }
     keys : curl_khmatch;       { libcurl's view on the keys }
     clientp : Pointer          { custom pointer passed from app }
-  ) : Integer of object;
+  ) : Integer; cdecl;
+
+  { CURLOPT_SSH_HOSTKEYFUNCTION callback, return CURLKHMATCH_OK to accept }
+  curl_sshhostkeycallback = function (
+    clientp : Pointer;         { custom pointer passed with
+                                 CURLOPT_SSH_HOSTKEYDATA }
+    keytype : Integer;         { CURLKHTYPE }
+    const key : PChar;         { hostkey to check }
+    keylen : size_t            { length of the key }
+  ) : Integer; cdecl;
 
   { parameter for the CURLOPT_USE_SSL option }
   curl_usessl = (
@@ -1117,9 +1262,6 @@ type
     { send linked-list of post-transfer QUOTE commands }
     CURLOPT_POSTQUOTE                        = CURLOPTTYPE_SLISTPOINT     + 39,
 
-    { OBSOLETE, do not use! }
-    CURLOPT_OBSOLETE40                       = CURLOPTTYPE_OBJECTPOINT    + 40,
-
     { talk a lot }
     CURLOPT_VERBOSE                          = CURLOPTTYPE_LONG           + 41,
 
@@ -1171,8 +1313,8 @@ type
 
     { Data passed to the CURLOPT_PROGRESSFUNCTION and CURLOPT_XFERINFOFUNCTION
       callbacks }
-    CURLOPT_PROGRESSDATA                     = CURLOPTTYPE_CBPOINT        + 57,
-    CURLOPT_XFERINFODATA                     = CURLOPT_PROGRESSDATA,
+    CURLOPT_XFERINFODATA                     = CURLOPTTYPE_CBPOINT        + 57,
+    CURLOPT_PROGRESSDATA                     = CURLOPT_XFERINFODATA,
 
     { We want the referrer field set automatically when following locations }
     CURLOPT_AUTOREFERER                      = CURLOPTTYPE_LONG           + 58,
@@ -1218,9 +1360,6 @@ type
 
     { Max amount of cached alive connections }
     CURLOPT_MAXCONNECTS                      = CURLOPTTYPE_LONG           + 71,
-
-    { OBSOLETE, do not use! }
-    CURLOPT_OBSOLETE72                       = CURLOPTTYPE_LONG           + 72,
 
     { 73 = OBSOLETE }
 
@@ -1378,8 +1517,8 @@ type
       getting a response.  This is different from transfer timeout time and
       essentially places a demand on the FTP server to acknowledge commands
       in a timely manner. }
-    CURLOPT_FTP_RESPONSE_TIMEOUT             = CURLOPTTYPE_LONG           + 112,
-    CURLOPT_SERVER_RESPONSE_TIMEOUT          = CURLOPT_FTP_RESPONSE_TIMEOUT,
+    CURLOPT_SERVER_RESPONSE_TIMEOUT          = CURLOPTTYPE_LONG           + 112,
+    CURLOPT_FTP_RESPONSE_TIMEOUT             = CURLOPT_SERVER_RESPONSE_TIMEOUT,
 
     { Set this option to one of the CURL_IPRESOLVE_* defines (see below) to
       tell libcurl to resolve names to those IP versions only. This only has
@@ -1911,7 +2050,7 @@ type
     CURLOPT_RESOLVER_START_FUNCTION          = CURLOPTTYPE_FUNCTIONPOINT  + 272,
 
     { User data to pass to the resolver start callback. }
-    CURLOPT_RESOLVER_START_DATA              = CURLOPTTYPE_OBJECTPOINT    + 273,
+    CURLOPT_RESOLVER_START_DATA              = CURLOPTTYPE_CBPOINT        + 273,
 
     { send HAProxy PROXY protocol header? }
     CURLOPT_HAPROXYPROTOCOL                  = CURLOPTTYPE_LONG           + 274,
@@ -1960,7 +2099,8 @@ type
     CURLOPT_SASL_AUTHZID                     = CURLOPTTYPE_STRINGPOINT    + 289,
 
     { allow RCPT TO command to fail for some recipients }
-    CURLOPT_MAIL_RCPT_ALLLOWFAILS            = CURLOPTTYPE_LONG           + 290,
+    CURLOPT_MAIL_RCPT_ALLOWFAILS             = CURLOPTTYPE_LONG           + 290,
+    CURLOPT_MAIL_RCPT_ALLLOWFAILS            = CURLOPT_MAIL_RCPT_ALLOWFAILS,
 
     { the private SSL-certificate as a "blob" }
     CURLOPT_SSLCERT_BLOB                     = CURLOPTTYPE_BLOB           + 291,
@@ -1992,6 +2132,92 @@ type
     CURLOPT_HSTSWRITEFUNCTION                = CURLOPTTYPE_FUNCTIONPOINT  + 303,
     CURLOPT_HSTSWRITEDATA                    = CURLOPTTYPE_CBPOINT        + 304,
 
+    { Parameters for V4 signature }
+    CURLOPT_AWS_SIGV4                        = CURLOPTTYPE_STRINGPOINT    + 305,
+
+    { Same as CURLOPT_SSL_VERIFYPEER but for DoH (DNS-over-HTTPS) servers. }
+    CURLOPT_DOH_SSL_VERIFYPEER               = CURLOPTTYPE_LONG           + 306,
+
+    { Same as CURLOPT_SSL_VERIFYHOST but for DoH (DNS-over-HTTPS) servers. }
+    CURLOPT_DOH_SSL_VERIFYHOST               = CURLOPTTYPE_LONG           + 307,
+
+    { Same as CURLOPT_SSL_VERIFYSTATUS but for DoH (DNS-over-HTTPS) servers. }
+    CURLOPT_DOH_SSL_VERIFYSTATUS             = CURLOPTTYPE_LONG           + 308,
+
+    { The CA certificates as "blob" used to validate the peer certificate
+      this option is used only if SSL_VERIFYPEER is true }
+    CURLOPT_CAINFO_BLOB                      = CURLOPTTYPE_BLOB           + 309,
+
+    { The CA certificates as "blob" used to validate the proxy certificate
+      this option is used only if PROXY_SSL_VERIFYPEER is true }
+    CURLOPT_PROXY_CAINFO_BLOB                = CURLOPTTYPE_BLOB           + 310,
+
+    { used by scp/sftp to verify the host's public key }
+    CURLOPT_SSH_HOST_PUBLIC_KEY_SHA256       = CURLOPTTYPE_STRINGPOINT    + 311,
+
+    { Function that will be called immediately before the initial request
+      is made on a connection (after any protocol negotiation step). }
+    CURLOPT_PREREQFUNCTION                   = CURLOPTTYPE_FUNCTIONPOINT  + 312,
+
+    { Data passed to the CURLOPT_PREREQFUNCTION callback }
+    CURLOPT_PREREQDATA                       = CURLOPTTYPE_CBPOINT        + 313,
+
+    { maximum age (since creation) of a connection to consider it for reuse
+      (in seconds) }
+    CURLOPT_MAXLIFETIME_CONN                 = CURLOPTTYPE_LONG           + 314,
+
+    { Set MIME option flags. }
+    CURLOPT_MIME_OPTIONS                     = CURLOPTTYPE_LONG           + 315,
+
+    { set the SSH host key callback, must point to a curl_sshkeycallback
+      function }
+    CURLOPT_SSH_HOSTKEYFUNCTION              = CURLOPTTYPE_FUNCTIONPOINT  + 316,
+
+    { set the SSH host key callback custom pointer }
+    CURLOPT_SSH_HOSTKEYDATA                  = CURLOPTTYPE_CBPOINT        + 317,
+
+    { specify which protocols that are allowed to be used for the transfer,
+      which thus helps the app which takes URLs from users or other external
+      inputs and want to restrict what protocol(s) to deal with. Defaults to
+      all built-in protocols. }
+    CURLOPT_PROTOCOLS_STR                    = CURLOPTTYPE_STRINGPOINT    + 318,
+
+    { specify which protocols that libcurl is allowed to follow directs to }
+    CURLOPT_REDIR_PROTOCOLS_STR              = CURLOPTTYPE_STRINGPOINT    + 319,
+
+    { WebSockets options }
+    CURLOPT_WS_OPTIONS                       = CURLOPTTYPE_LONG           + 320,
+
+    { CA cache timeout }
+    CURLOPT_CA_CACHE_TIMEOUT                 = CURLOPTTYPE_LONG           + 321,
+
+    { Can leak things, gonna exit() soon }
+    CURLOPT_QUICK_EXIT                       = CURLOPTTYPE_LONG           + 322,
+
+    { set a specific client IP for HAProxy PROXY protocol header? }
+    CURLOPT_HAPROXY_CLIENT_IP                = CURLOPTTYPE_STRINGPOINT    + 323,
+
+    { millisecond version }
+    CURLOPT_SERVER_RESPONSE_TIMEOUT_MS       = CURLOPTTYPE_LONG           + 324,
+
+    { set ECH configuration }
+    CURLOPT_ECH                              = CURLOPTTYPE_STRINGPOINT    + 325,
+
+    { maximum number of keepalive probes (Linux, *BSD, macOS, etc.) }
+    CURLOPT_TCP_KEEPCNT                      = CURLOPTTYPE_LONG           + 326,
+
+    { upload flags (CURLULFLAG_*) }
+    CURLOPT_UPLOAD_FLAGS                     = CURLOPTTYPE_LONG           + 327,
+
+    { set TLS supported signature algorithms }
+    CURLOPT_SSL_SIGNATURE_ALGORITHMS         = CURLOPTTYPE_STRINGPOINT    + 328,
+
+    { HTTP message signatures (CURLHTTPSIG_*) }
+    CURLOPT_HTTPSIG_ALGORITHM                = CURLOPTTYPE_VALUES         + 329,
+    CURLOPT_HTTPSIG_KEY                      = CURLOPTTYPE_STRINGPOINT    + 330,
+    CURLOPT_HTTPSIG_KEYID                    = CURLOPTTYPE_STRINGPOINT    + 331,
+    CURLOPT_HTTPSIG_HEADERS                  = CURLOPTTYPE_STRINGPOINT    + 332,
+
     { the last unused }
     CURLOPT_LASTENTRY
   );
@@ -2013,8 +2239,11 @@ type
     CURL_HTTP_VERSION_2TLS, { use version 2 for HTTPS, version 1.1 for HTTP }
     CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE, { please use HTTP 2 without HTTP/1.1
                                            Upgrade }
-    CURL_HTTP_VERSION_3 = 30,  { Makes use of explicit HTTP/3 without fallback.
-                                 Use CURLOPT_ALTSVC to enable HTTP/3 upgrade }
+    CURL_HTTP_VERSION_3 = 30,  { Use HTTP/3, fallback to HTTP/2 or HTTP/1 if
+                                 needed. For HTTPS only. For HTTP, this option
+                                 makes libcurl return error. }
+    CURL_HTTP_VERSION_3ONLY,   { Use HTTP/3 without fallback. For HTTPS only.
+                                 For HTTP, this makes libcurl return error. }
 
     CURL_HTTP_VERSION_LAST     { *ILLEGAL* http version }
   );
@@ -2160,7 +2389,7 @@ type
     Should return the buffer length passed to it as the argument "len" on
     success. }
   curl_formget_callback = function (arg : Pointer; const buf : PChar;
-     len : Cardinal) : Cardinal of object;
+     len : size_t) : size_t; cdecl;
 
   pcurl_ssl_backend = ^curl_ssl_backend;
   ppcurl_ssl_backend = ^pcurl_ssl_backend;
@@ -2269,8 +2498,20 @@ type
     CURLINFO_RETRY_AFTER                     = CURLINFO_OFF_T             + 57,
     CURLINFO_EFFECTIVE_METHOD                = CURLINFO_STRING            + 58,
     CURLINFO_PROXY_ERROR                     = CURLINFO_LONG              + 59,
+    CURLINFO_REFERER                         = CURLINFO_STRING            + 60,
+    CURLINFO_CAINFO                          = CURLINFO_STRING            + 61,
+    CURLINFO_CAPATH                          = CURLINFO_STRING            + 62,
+    CURLINFO_XFER_ID                         = CURLINFO_OFF_T             + 63,
+    CURLINFO_CONN_ID                         = CURLINFO_OFF_T             + 64,
+    CURLINFO_QUEUE_TIME_T                    = CURLINFO_OFF_T             + 65,
+    CURLINFO_USED_PROXY                      = CURLINFO_LONG              + 66,
+    CURLINFO_POSTTRANSFER_TIME_T             = CURLINFO_OFF_T             + 67,
+    CURLINFO_EARLYDATA_SENT_T                = CURLINFO_OFF_T             + 68,
+    CURLINFO_HTTPAUTH_USED                   = CURLINFO_LONG              + 69,
+    CURLINFO_PROXYAUTH_USED                  = CURLINFO_LONG              + 70,
+    CURLINFO_SIZE_DELIVERED                  = CURLINFO_OFF_T             + 71,
 
-    CURLINFO_LASTONE                                                      = 59
+    CURLINFO_LASTONE                                                      = 71
   );
 
   curl_closepolicy = (
@@ -2296,6 +2537,7 @@ type
     CURL_LOCK_DATA_SSL_SESSION,
     CURL_LOCK_DATA_CONNECT,
     CURL_LOCK_DATA_PSL,
+    CURL_LOCK_DATA_HSTS,
     CURL_LOCK_DATA_LAST
   );
 
@@ -2308,10 +2550,10 @@ type
   );
 
   curl_lock_function = procedure (handle : CURL; data : curl_lock_data;
-    locktype : curl_lock_access; userptr : Pointer) of object;
+    locktype : curl_lock_access; userptr : Pointer); cdecl;
 
   curl_unlock_function = procedure (handle : CURL; data : curl_lock_data;
-    userptr : Pointer) of object;
+    userptr : Pointer); cdecl;
 
   CURLSHcode = (
     CURLSHE_OK,                { all is fine }
@@ -2344,6 +2586,10 @@ type
     CURLVERSION_SIXTH,
     CURLVERSION_SEVENTH,
     CURLVERSION_EIGHTH,
+    CURLVERSION_NINTH,
+    CURLVERSION_TENTH,
+    CURLVERSION_ELEVENTH,
+    CURLVERSION_TWELFTH,
     CURLVERSION_LAST           { never actually use this }
   );
 
@@ -2355,9 +2601,9 @@ type
     host : PChar;              { OS/host/cpu/machine when configured }
     features : Integer;        { bitmask, see defines below }
     ssl_version : PChar;       { human readable string }
-    ssl_version_num : Longint; { not used anymore, always 0 }
+    ssl_version_num : curl_long; { not used anymore, always 0 }
     libz_version : PChar;      { human readable string }
-    protocols : PChar;         { protocols is terminated by an entry with a NULL
+    protocols : PPChar;        { protocols is terminated by an entry with a NULL
                                  protoname }
     ares : PChar;              { The fields below this were added in
                                  CURLVERSION_SECOND }
@@ -2392,6 +2638,18 @@ type
     zstd_ver_num : Cardinal;    { Numeric Zstd version
                                   (MAJOR << 24) | (MINOR << 12) | PATCH }
     zstd_version : PChar;       { human readable string. }
+
+    { These fields were added in CURLVERSION_NINTH }
+    hyper_version : PChar;      { human readable string. }
+
+    { These fields were added in CURLVERSION_TENTH }
+    gsasl_version : PChar;      { human readable string. }
+
+    { These fields were added in CURLVERSION_ELEVENTH }
+    feature_names : PPChar;     { Feature names. The last entry is a NULL. }
+
+    { These fields were added in CURLVERSION_TWELFTH }
+    rtmp_version : PChar;       { human readable string. }
   end;
 
   CURLMcode = (
@@ -2416,6 +2674,8 @@ type
                                  callback }
     CURLM_WAKEUP_FAILURE,      { wakeup is unavailable or failed }
     CURLM_BAD_FUNCTION_ARGUMENT, { function called with a bad parameter }
+    CURLM_ABORTED_BY_CALLBACK,
+    CURLM_UNRECOVERABLE_POLL,
     CURLM_LAST
   );
 
@@ -2430,15 +2690,16 @@ type
   CURLMsg_rec = record
     msg : CURLMSG;             { what this message means }
     easy_handle : CURL;        { the handle it concerns }
-    case data : Integer of
+    case Integer of
       1 : (whatever : Pointer);
       2 : (result : CURLcode);
   end;
 
+  pcurl_waitfd = ^curl_waitfd;
   curl_waitfd = record
     fd : curl_socket_t;
-    events : ShortInt;
-    revents : ShortInt;        { not supported yet }
+    events : SmallInt;
+    revents : SmallInt;
   end;
 
   curl_socket_callback = function (
@@ -2447,7 +2708,7 @@ type
     what : Integer;            { see above }
     userp : Pointer;           { private callback pointer }
     socketp : Pointer          { private socket pointer }
-  ) : Integer of object;
+  ) : Integer; cdecl;
 
   { Name:    curl_multi_timer_callback
 
@@ -2459,9 +2720,9 @@ type
     Returns: The callback should return zero. }
   curl_multi_timer_callback = function (
     multi : CURLM;             { multi handle }
-    timeout_ms : Longint;      { see above }
+    timeout_ms : curl_long;    { see above }
     userp : Pointer            { private callback pointer }
-  ) : Integer of object;
+  ) : Integer; cdecl;
 
   CURLMoption = (
     { This is the socket callback function pointer }
@@ -2516,6 +2777,21 @@ type
     { maximum number of concurrent streams to support on a connection }
     CURLMOPT_MAX_CONCURRENT_STREAMS          = CURLOPTTYPE_LONG           + 16,
 
+    { network has changed, adjust caches/connection reuse }
+    CURLMOPT_NETWORK_CHANGED                 = CURLOPTTYPE_LONG           + 17,
+
+    { This is the notify callback function pointer }
+    CURLMOPT_NOTIFYFUNCTION                  = CURLOPTTYPE_FUNCTIONPOINT  + 18,
+
+    { This is the argument passed to the notify callback }
+    CURLMOPT_NOTIFYDATA                      = CURLOPTTYPE_OBJECTPOINT    + 19,
+
+    { maximum number of threads used for name resolving }
+    CURLMOPT_RESOLVE_THREADS_MAX             = CURLOPTTYPE_LONG           + 20,
+
+    { Can leak things, gonna exit() soon }
+    CURLMOPT_QUICK_EXIT                      = CURLOPTTYPE_LONG           + 21,
+
     { the last unused }
     CURLMOPT_LASTENTRY
   );
@@ -2529,8 +2805,22 @@ type
   pcurl_pushheaders = ^curl_pushheaders;
   curl_pushheaders = Pointer;
 
-  curl_push_callback = function (parent : CURL; easy : CURL; num_header :
-    Cardinal; headers : pcurl_pushheaders; userp : Pointer) : Integer of object;
+  curl_push_callback = function (parent : CURL; easy : CURL; num_headers :
+    size_t; headers : pcurl_pushheaders; userp : Pointer) : Integer; cdecl;
+
+  { values for curl_multi_get_offt() }
+  CURLMinfo_offt = (
+    CURLMINFO_NONE,            { first, never use this }
+    CURLMINFO_XFERS_CURRENT,   { number of easy handles currently added }
+    CURLMINFO_XFERS_RUNNING,   { number of easy handles running (not done) }
+    CURLMINFO_XFERS_PENDING,   { number of easy handles waiting to start }
+    CURLMINFO_XFERS_DONE,      { number of easy handles done }
+    CURLMINFO_XFERS_ADDED,     { total number of easy handles added }
+    CURLMINFO_LASTENTRY        { the last unused }
+  );
+
+  curl_notify_callback = procedure (m : CURLM; notification : Cardinal;
+    easy : CURL; user_data : Pointer); cdecl;
 
   { the error codes for the URL API }
   CURLUcode = (
@@ -2551,7 +2841,23 @@ type
     CURLUE_NO_HOST,            { 14 }
     CURLUE_NO_PORT,            { 15 }
     CURLUE_NO_QUERY,           { 16 }
-    CURLUE_NO_FRAGMENT         { 17 }
+    CURLUE_NO_FRAGMENT,        { 17 }
+    CURLUE_NO_ZONEID,          { 18 }
+    CURLUE_BAD_FILE_URL,       { 19 }
+    CURLUE_BAD_FRAGMENT,       { 20 }
+    CURLUE_BAD_HOSTNAME,       { 21 }
+    CURLUE_BAD_IPV6,           { 22 }
+    CURLUE_BAD_LOGIN,          { 23 }
+    CURLUE_BAD_PASSWORD,       { 24 }
+    CURLUE_BAD_PATH,           { 25 }
+    CURLUE_BAD_QUERY,          { 26 }
+    CURLUE_BAD_SCHEME,         { 27 }
+    CURLUE_BAD_SLASHES,        { 28 }
+    CURLUE_BAD_USER,           { 29 }
+    CURLUE_LACKS_IDN,          { 30 }
+    CURLUE_TOO_LARGE,          { 31 }
+    CURLUE_BACKSLASH,          { 32 }
+    CURLUE_LAST
   );
 
   CURLUPart = (
@@ -2595,7 +2901,103 @@ type
     flags : Cardinal;
   end;
 
+  { the error codes for the header API }
+  CURLHcode = (
+    CURLHE_OK,
+    CURLHE_BADINDEX,           { header exists but not with this index }
+    CURLHE_MISSING,            { no such header exists }
+    CURLHE_NOHEADERS,          { no headers at all exist (yet) }
+    CURLHE_NOREQUEST,          { no request with this number was used }
+    CURLHE_OUT_OF_MEMORY,      { out of memory while processing }
+    CURLHE_BAD_ARGUMENT,       { a function argument was not okay }
+    CURLHE_NOT_BUILT_IN        { if API was disabled in the build }
+  );
+
+  pcurl_header = ^curl_header;
+  ppcurl_header = ^pcurl_header;
+  curl_header = record
+    name : PChar;              { this might not use the same case }
+    value : PChar;
+    amount : size_t;           { number of headers using this name  }
+    index : size_t;            { ... of this instance, 0 or higher }
+    origin : Cardinal;         { see CURLH_* bits }
+    anchor : Pointer;          { handle privately used by libcurl }
+  end;
+
+  pcurl_ws_frame = ^curl_ws_frame;
+  ppcurl_ws_frame = ^pcurl_ws_frame;
+  curl_ws_frame = record
+    age : Integer;             { zero }
+    flags : Integer;           { See the CURLWS_* defines }
+    offset : curl_off_t;       { the offset of this data into the frame }
+    bytesleft : curl_off_t;    { number of pending bytes left of the payload }
+    len : size_t;              { size of the current data chunk }
+  end;
+
+  { callback passed to curl_easy_ssls_export() }
+  curl_ssls_export_cb = function (curl : CURL; userptr : Pointer;
+    const session_key : PChar; const shmac : PByte; shmac_len : size_t;
+    const sdata : PByte; sdata_len : size_t; valid_until : curl_off_t;
+    ietf_tls_id : Integer; const alpn : PChar; earlydata_max : size_t) :
+    CURLcode; cdecl;
+
 const
+  CURLVERSION_NOW                                       = CURLVERSION_TWELFTH;
+
+  { aliases kept for source compatibility with older libcurl headers }
+  CURLE_SSL_CACERT                           = CURLE_PEER_FAILED_VERIFICATION;
+  CURLE_SSL_PEER_CERTIFICATE                 = CURLE_PEER_FAILED_VERIFICATION;
+  CURLE_HTTP_POST_ERROR                      = CURLE_OBSOLETE34;
+  CURLE_FUNCTION_NOT_FOUND                   = CURLE_OBSOLETE41;
+  CURLE_TELNET_OPTION_SYNTAX                 = CURLE_SETOPT_OPTION_SYNTAX;
+  CURLE_UNKNOWN_TELNET_OPTION                = CURLE_UNKNOWN_OPTION;
+  CURLE_LDAP_INVALID_URL                     = CURLE_OBSOLETE62;
+  CURLE_CONV_FAILED                          = CURLE_OBSOLETE75;
+  CURLE_CONV_REQD                            = CURLE_OBSOLETE76;
+  CURLE_OBSOLETE10                           = CURLE_FTP_ACCEPT_FAILED;
+  CURLE_OBSOLETE12                           = CURLE_FTP_ACCEPT_TIMEOUT;
+  CURLE_OBSOLETE16                           = CURLE_HTTP2;
+  CURLE_FTP_WEIRD_SERVER_REPLY               = CURLE_WEIRD_SERVER_REPLY;
+  CURLE_OBSOLETE                             = CURLE_OBSOLETE50;
+  CURLE_BAD_PASSWORD_ENTERED                 = CURLE_OBSOLETE46;
+  CURLE_BAD_CALLING_ORDER                    = CURLE_OBSOLETE44;
+  CURLE_FTP_USER_PASSWORD_INCORRECT          = CURLE_FTP_ACCEPT_FAILED;
+  CURLE_FTP_CANT_RECONNECT                   = CURLE_HTTP2;
+  CURLE_FTP_COULDNT_GET_SIZE                 = CURLE_OBSOLETE32;
+  CURLE_FTP_COULDNT_SET_ASCII                = CURLE_OBSOLETE29;
+  CURLE_FTP_WEIRD_USER_REPLY                 = CURLE_FTP_ACCEPT_TIMEOUT;
+  CURLE_FTP_WRITE_ERROR                      = CURLE_OBSOLETE20;
+  CURLE_LIBRARY_NOT_FOUND                    = CURLE_OBSOLETE40;
+  CURLE_MALFORMAT_USER                       = CURLE_OBSOLETE24;
+  CURLE_SHARE_IN_USE                         = CURLE_OBSOLETE57;
+  CURLE_URL_MALFORMAT_USER                   = CURLE_NOT_BUILT_IN;
+  CURLE_FTP_ACCESS_DENIED                    = CURLE_REMOTE_ACCESS_DENIED;
+  CURLE_FTP_COULDNT_SET_BINARY               = CURLE_FTP_COULDNT_SET_TYPE;
+  CURLE_FTP_QUOTE_ERROR                      = CURLE_QUOTE_ERROR;
+  CURLE_TFTP_DISKFULL                        = CURLE_REMOTE_DISK_FULL;
+  CURLE_TFTP_EXISTS                          = CURLE_REMOTE_FILE_EXISTS;
+  CURLE_HTTP_RANGE_ERROR                     = CURLE_RANGE_ERROR;
+  CURLE_FTP_SSL_FAILED                       = CURLE_USE_SSL_FAILED;
+  CURLE_OPERATION_TIMEOUTED                  = CURLE_OPERATION_TIMEDOUT;
+  CURLE_HTTP_NOT_FOUND                       = CURLE_HTTP_RETURNED_ERROR;
+  CURLE_HTTP_PORT_FAILED                     = CURLE_INTERFACE_FAILED;
+  CURLE_FTP_COULDNT_STOR_FILE                = CURLE_UPLOAD_FAILED;
+  CURLE_FTP_PARTIAL_FILE                     = CURLE_PARTIAL_FILE;
+  CURLE_FTP_BAD_DOWNLOAD_RESUME              = CURLE_BAD_DOWNLOAD_RESUME;
+  CURLEIOE_OK                                = CURLIOE_OK;
+
+  CURLOPT_ENCODING                           = CURLOPT_ACCEPT_ENCODING;
+  CURLOPT_FILE                               = CURLOPT_WRITEDATA;
+  CURLOPT_INFILE                             = CURLOPT_READDATA;
+  CURLOPT_WRITEHEADER                        = CURLOPT_HEADERDATA;
+  { OBSOLETE, do not use! }
+  CURLOPT_OBSOLETE40                         = CURLoption(9999);
+  CURLOPT_OBSOLETE72                         = CURLoption(9999);
+  CURLOPT_WRITEINFO                          = CURLOPT_OBSOLETE40;
+  CURLOPT_CLOSEPOLICY                        = CURLOPT_OBSOLETE72;
+
+  CURLSSLBACKEND_AWSLC                       = CURLSSLBACKEND_OPENSSL;
+
   CURL_SSLVERSION_MAX_NONE    = 0;
   CURL_SSLVERSION_MAX_DEFAULT = Longint(CURL_SSLVERSION_TLSv1)   shl 16;
   CURL_SSLVERSION_MAX_TLSv1_0 = Longint(CURL_SSLVERSION_TLSv1_0) shl 16;
@@ -2614,7 +3016,7 @@ const
     release }
   function curl_strequal (const s1 : PChar; const s2 : PChar) : Integer; cdecl;
     external CurlLib;
-  function curl_strnequal (const s1 : PChar; const s2 : PChar; n : Cardinal) :
+  function curl_strnequal (const s1 : PChar; const s2 : PChar; n : size_t) :
     Integer; cdecl; external CurlLib;
 
   { NAME curl_mime_init()
@@ -2671,7 +3073,7 @@ const
     DESCRIPTION
     Set mime part data source from memory data, }
   function curl_mime_data (part : pcurl_mimepart; const data : PChar;
-    datasize : Cardinal) : CURLcode; cdecl; external CurlLib;
+    datasize : size_t) : CURLcode; cdecl; external CurlLib;
 
   { NAME curl_mime_filedata()
 
@@ -2785,7 +3187,7 @@ const
     uses libcurl and before any call of other libcurl functions.
 
     This function is not thread-safe! }
-  function curl_global_init (flags : Longint) : CURLcode; cdecl;
+  function curl_global_init (flags : curl_long) : CURLcode; cdecl;
     external CurlLib;
 
   { NAME curl_global_init_mem()
@@ -2798,7 +3200,7 @@ const
     memory leaks, check for mis-use of the curl library etc.  User registered
     callback routines with be invoked by this library instead of the system
     memory management routines like malloc, free etc. }
-  function curl_global_init_mem (flags : Longint; m : curl_malloc_callback;
+  function curl_global_init_mem (flags : curl_long; m : curl_malloc_callback;
     f : curl_free_callback; r : curl_realloc_callback;
     s : curl_strdup_callback; c : curl_calloc_callback) : CURLcode; cdecl;
     external CurlLib;
@@ -2809,6 +3211,17 @@ const
     curl_global_cleanup() should be invoked exactly once for each application
     that uses libcurl }
   procedure curl_global_cleanup; cdecl; external CurlLib;
+
+  { NAME curl_global_trace()
+
+    DESCRIPTION
+    curl_global_trace() can be invoked at application start to
+    configure which components in curl should participate in tracing.
+
+    This function is thread-safe if CURL_VERSION_THREADSAFE is set in the
+    curl_version_info_data.features flag (fetch by curl_version_info()). }
+  function curl_global_trace (const config : PChar) : CURLcode; cdecl;
+    external CurlLib;
 
   { NAME curl_global_sslset()
 
@@ -2855,8 +3268,8 @@ const
     Returns the time, in seconds since 1 Jan 1970 of the time string given in
     the first argument. The time argument in the second parameter is unused
     and should be set to NULL. }
-  function curl_getdate (const p : PChar; const unused : PInt64) : Int64;
-    cdecl; external CurlLib;
+  function curl_getdate (const p : PChar; const unused : pcurl_time_t) :
+    curl_time_t; cdecl; external CurlLib;
 
   function curl_share_init : CURLSH; cdecl; external CurlLib;
   function curl_share_setopt (handle : CURLSH; option : CURLSHoption) :
@@ -2945,8 +3358,8 @@ const
     DESCRIPTION
     Receives data from the connected socket. Use after successful
     curl_easy_perform() with CURLOPT_CONNECT_ONLY option. }
-  function curl_easy_recv (handle : CURL; buffer : Pointer; buflen : Cardinal;
-    n : PCardinal) : CURLcode; cdecl; external CurlLib;
+  function curl_easy_recv (handle : CURL; buffer : Pointer; buflen : size_t;
+    n : psize_t) : CURLcode; cdecl; external CurlLib;
 
   { NAME curl_easy_send()
 
@@ -2954,13 +3367,86 @@ const
     Sends data over the connected socket. Use after successful
     curl_easy_perform() with CURLOPT_CONNECT_ONLY option. }
   function curl_easy_send (handle : CURL; const buffer : Pointer;
-    buflen : Cardinal; n : PCardinal) : CURLcode; cdecl; external CurlLib;
+    buflen : size_t; n : psize_t) : CURLcode; cdecl; external CurlLib;
 
   { NAME curl_easy_upkeep()
 
     DESCRIPTION
     Performs connection upkeep for the given session handle. }
-  function curl_aesy_upkeep (handle : CURL) : CURLcode; cdecl; 
+  function curl_easy_upkeep (handle : CURL) : CURLcode; cdecl;
+    external CurlLib;
+  { misspelled name kept for source compatibility }
+  function curl_aesy_upkeep (handle : CURL) : CURLcode; cdecl;
+    external CurlLib name 'curl_easy_upkeep'; deprecated;
+
+  { NAME curl_easy_ssls_import()
+
+    DESCRIPTION
+    The curl_easy_ssls_import function adds a previously exported SSL session
+    to the SSL session cache of the easy handle (or the underlying share). }
+  function curl_easy_ssls_import (handle : CURL; const session_key : PChar;
+    const shmac : PByte; shmac_len : size_t; const sdata : PByte;
+    sdata_len : size_t) : CURLcode; cdecl; external CurlLib;
+
+  { NAME curl_easy_ssls_export()
+
+    DESCRIPTION
+    The curl_easy_ssls_export function iterates over all SSL sessions stored
+    in the easy handle (or underlying share) and invokes the passed callback. }
+  function curl_easy_ssls_export (handle : CURL; export_fn :
+    curl_ssls_export_cb; userptr : Pointer) : CURLcode; cdecl;
+    external CurlLib;
+
+  { NAME curl_easy_header()
+
+    DESCRIPTION
+    Get a specific header from the most recent request (request = -1) or a
+    previous one. }
+  function curl_easy_header (handle : CURL; const name : PChar;
+    nameindex : size_t; origin : Cardinal; request : Integer;
+    hout : ppcurl_header) : CURLHcode; cdecl; external CurlLib;
+
+  { NAME curl_easy_nextheader()
+
+    DESCRIPTION
+    Iterate over all headers of the given origin. Pass prev = nil to get the
+    first one. }
+  function curl_easy_nextheader (handle : CURL; origin : Cardinal;
+    request : Integer; prev : pcurl_header) : pcurl_header; cdecl;
+    external CurlLib;
+
+  { NAME curl_ws_recv()
+
+    DESCRIPTION
+    Receives data from the websocket connection. Use after successful
+    curl_easy_perform() with CURLOPT_CONNECT_ONLY option. }
+  function curl_ws_recv (handle : CURL; buffer : Pointer; buflen : size_t;
+    recv : psize_t; metap : ppcurl_ws_frame) : CURLcode; cdecl;
+    external CurlLib;
+
+  { NAME curl_ws_send()
+
+    DESCRIPTION
+    Sends data over the websocket connection. Use after successful
+    curl_easy_perform() with CURLOPT_CONNECT_ONLY option. }
+  function curl_ws_send (handle : CURL; const buffer_arg : Pointer;
+    buflen : size_t; sent : psize_t; fragsize : curl_off_t; flags : Cardinal) :
+    CURLcode; cdecl; external CurlLib;
+
+  { NAME curl_ws_start_frame()
+
+    DESCRIPTION
+    Starts a new websocket frame of the given total length; the payload is
+    then delivered by the read callback. }
+  function curl_ws_start_frame (handle : CURL; flags : Cardinal;
+    frame_len : curl_off_t) : CURLcode; cdecl; external CurlLib;
+
+  { NAME curl_ws_meta()
+
+    DESCRIPTION
+    Returns the frame meta data of the current websocket frame when called
+    from inside a write callback. }
+  function curl_ws_meta (handle : CURL) : pcurl_ws_frame; cdecl;
     external CurlLib;
 
   { Name:    curl_multi_init()
@@ -2999,7 +3485,7 @@ const
               additional fds passed to the function.
     Returns:  CURLMcode type, general multi error code. }
   function curl_multi_wait (multi_handle : CURLM;
-    extra_fds : array of curl_waitfd; extra_nfds : Cardinal;
+    extra_fds : pcurl_waitfd; extra_nfds : Cardinal;
     timeout_ms : Integer; ret : PInteger) : CURLMcode; cdecl;
     external CurlLib;
 
@@ -3009,9 +3495,9 @@ const
               additional fds passed to the function.
  
     Returns:  CURLMcode type, general multi error code. }
-  function curl_multi_poll (multi_handle : CURLM; extra_fds : 
-    array of curl_waitfd; extra_nfds : Cardinal; timeout_ms : Integer; ret :
-    PInteger) : CURLMcode; cdecl; external CurlLib; 
+  function curl_multi_poll (multi_handle : CURLM; extra_fds : pcurl_waitfd;
+    extra_nfds : Cardinal; timeout_ms : Integer; ret : PInteger) : CURLMcode;
+    cdecl; external CurlLib;
 
   { Name:     curl_multi_wakeup()
  
@@ -3113,8 +3599,8 @@ const
              called (to allow libcurl's timed events to take place).
 
     Returns: CURLM error code. }
-  function curl_multi_timeout (multi_handle : CURLM; miliseconds : PLongint) :
-    CURLMcode; cdecl; external CurlLib;
+  function curl_multi_timeout (multi_handle : CURLM; milliseconds :
+    pcurl_long) : CURLMcode; cdecl; external CurlLib;
 
   { Name:    curl_multi_setopt()
 
@@ -3134,13 +3620,53 @@ const
   function curl_multi_assign (multi_handle : CURLM; sockfd : curl_socket_t;
     sockp : Pointer) : CURLMcode; cdecl; external CurlLib;
 
+  { Name:    curl_multi_get_handles()
+
+    Desc:    Returns an allocated array holding all handles currently added to
+             the multi handle. Marks the final entry with a NULL pointer. If
+             there is no easy handle added to the multi handle, this function
+             returns an array with the first entry as a NULL pointer.
+
+    Returns: NULL on failure, otherwise a CURL **array pointer. Free it with
+             curl_free(). }
+  function curl_multi_get_handles (multi_handle : CURLM) : pCURL; cdecl;
+    external CurlLib;
+
+  { Name:    curl_multi_get_offt()
+
+    Desc:    Retrieves a numeric value for the CURLMINFO_* info.
+
+    Returns: CULRM_OK or error when value could not be obtained. }
+  function curl_multi_get_offt (multi_handle : CURLM; info : CURLMinfo_offt;
+    pvalue : pcurl_off_t) : CURLMcode; cdecl; external CurlLib;
+
+  { Name:    curl_multi_waitfds()
+
+    Desc:    Ask curl for fds for polling. The app can use these to poll on.
+             We want curl_multi_perform() called as soon as one of them are
+             ready. Passing zero size allows to get just a number of fds.
+
+    Returns: CURLMcode type, general multi error code. }
+  function curl_multi_waitfds (multi_handle : CURLM; ufds : pcurl_waitfd;
+    size : Cardinal; fd_count : PCardinal) : CURLMcode; cdecl;
+    external CurlLib;
+
+  { Name:    curl_multi_notify_disable() / curl_multi_notify_enable()
+
+    Desc:    Disable/enable delivery of the given CURLMNOTIFY_* notification
+             to the CURLMOPT_NOTIFYFUNCTION callback. }
+  function curl_multi_notify_disable (multi_handle : CURLM;
+    notification : Cardinal) : CURLMcode; cdecl; external CurlLib;
+  function curl_multi_notify_enable (multi_handle : CURLM;
+    notification : Cardinal) : CURLMcode; cdecl; external CurlLib;
+
   { Name: curl_push_callback
 
     Desc: This callback gets called when a new stream is being pushed by the
           server. It approves or denies the new stream.
 
     Returns: CURL_PUSH_OK or CURL_PUSH_DENY. }
-  function curl_pushheader_bynum (h : pcurl_pushheaders; num : Cardinal) :
+  function curl_pushheader_bynum (h : pcurl_pushheaders; num : size_t) :
     PChar; cdecl; external CurlLib;
 
   function curl_pushheader_byname (h : pcurl_pushheaders; const name : PChar) :
@@ -3170,6 +3696,12 @@ const
     a part string, clears that part. }
   function curl_url_set (handle : PCURLU; what : CURLUPart; const part : PChar;
     flags : Cardinal) : CURLUcode; cdecl; external CurlLib;
+
+  { curl_url_strerror() turns a CURLUcode value into the equivalent human
+    readable error string. This is useful for printing meaningful error
+    messages. }
+  function curl_url_strerror (error : CURLUcode) : PChar; cdecl;
+    external CurlLib;
 
   function curl_easy_option_by_name (const name : PChar) : pcurl_easyoption;
     cdecl; external CurlLib;

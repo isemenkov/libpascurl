@@ -97,7 +97,8 @@ begin
     Exit('');
   end;
 
-  Result := PChar(FBuffer^.GetBufferData);
+  SetString(Result, PChar(FBuffer^.GetBufferData),
+    FBuffer^.GetBufferDataSize);
 end;
 
 end.

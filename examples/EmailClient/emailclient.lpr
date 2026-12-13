@@ -38,7 +38,7 @@ uses
   {$IFDEF UNIX}{$IFDEF UseCThreads}
   cthreads,
   {$ENDIF}{$ENDIF}
-  Classes, SysUtils, CustApp, pascurl;
+  Classes, SysUtils, CustApp, curl.session, curl.response;
 
 type
 

@@ -85,42 +85,42 @@ implementation
 function TModuleTimeout.GetTotal : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_TOTAL_TIME, 
+  Result.Microseconds := GetTimeValue(CURLINFO_TOTAL_TIME, 
     CURLINFO_TOTAL_TIME_T);
 end;
 
 function TModuleTimeout.GetNameLookup : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_NAMELOOKUP_TIME,
+  Result.Microseconds := GetTimeValue(CURLINFO_NAMELOOKUP_TIME,
     CURLINFO_NAMELOOKUP_TIME_T);
 end;
 
 function TModuleTimeout.GetConnect : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_CONNECT_TIME,
+  Result.Microseconds := GetTimeValue(CURLINFO_CONNECT_TIME,
     CURLINFO_CONNECT_TIME_T);
 end;
 
 function TModuleTimeout.GetAppConnect : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_APPCONNECT_TIME,
+  Result.Microseconds := GetTimeValue(CURLINFO_APPCONNECT_TIME,
     CURLINFO_APPCONNECT_TIME_T);
 end;
 
 function TModuleTimeout.GetPreTransfer : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_PRETRANSFER_TIME,
+  Result.Microseconds := GetTimeValue(CURLINFO_PRETRANSFER_TIME,
     CURLINFO_PRETRANSFER_TIME_T);
 end;
 
 function TModuleTimeout.GetStartTransfer : TTimeInterval;
 begin
   Result := TTimeInterval.Create;
-  Result.Milliseconds := GetInt64Value(CURLINFO_STARTTRANSFER_TIME,
+  Result.Microseconds := GetTimeValue(CURLINFO_STARTTRANSFER_TIME,
     CURLINFO_STARTTRANSFER_TIME_T);
 end;
 

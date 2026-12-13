@@ -3,15 +3,25 @@ program libpascurl_testproject;
 {$mode objfpc}{$H+}
 
 uses
-  Interfaces, Forms, GuiTestRunner, errorstacktestcase, libpascurl,
+  {$IFDEF UNIX}cthreads,{$ENDIF} Classes, consoletestrunner, errorstacktestcase,
   optionaltestcase, resulttestcase, timeintervaltestcase, datasizetestcase,
-  stringlisttestcase;
+  stringlisttestcase, libpascurltestcase, wrappertestcase, headerslisttestcase,
+  cookieslisttestcase, httpenumstestcase, httpsessiontestcase,
+  regressiontestcase;
 
-{$R *.res}
+type
+  TLibPasCURLTestRunner = class(TTestRunner)
+  end;
+
+var
+  Application : TLibPasCURLTestRunner;
 
 begin
+  DefaultFormat := fPlain;
+  DefaultRunAllTests := True;
+  Application := TLibPasCURLTestRunner.Create(nil);
   Application.Initialize;
-  Application.CreateForm(TGuiTestRunner, TestRunner);
+  Application.Title := 'libpascurl tests';
   Application.Run;
+  Application.Free;
 end.
-

@@ -42,8 +42,10 @@ type
   TModuleProtocols = class(TPropertyModule)
   protected  
     { Get CURL library protocols bitmask. }
-    function GetCURLProtocolsBitmask (AProtocols : TProtocols) : 
+    function GetCURLProtocolsBitmask (AProtocols : TProtocols) :
       Longint;
+    function GetCURLProtocolName (AProtocol : TProtocol) : String;
+    function GetCURLProtocolsString (AProtocols : TProtocols) : String;
 
     { Set allowed protocols. }
     procedure SetAllowed (AProtocols : TProtocols);
@@ -139,52 +141,69 @@ begin
   if PROTOCOL_TFTP   in AProtocols then Result := (Result or CURLPROTO_TFTP);
 end;
 
+function TModuleProtocols.GetCURLProtocolName (AProtocol : TProtocol) :
+  String;
+begin
+  Result := '';
+  case AProtocol of
+    PROTOCOL_DICT   : begin Result := 'dict';   end;
+    PROTOCOL_FILE   : begin Result := 'file';   end;
+    PROTOCOL_FTP    : begin Result := 'ftp';    end;
+    PROTOCOL_FTPS   : begin Result := 'ftps';   end;
+    PROTOCOL_GOPHER : begin Result := 'gopher'; end;
+    PROTOCOL_HTTP   : begin Result := 'http';   end;
+    PROTOCOL_HTTPS  : begin Result := 'https';  end;
+    PROTOCOL_IMAP   : begin Result := 'imap';   end;
+    PROTOCOL_IMAPS  : begin Result := 'imaps';  end;
+    PROTOCOL_LDAP   : begin Result := 'ldap';   end;
+    PROTOCOL_LDAPS  : begin Result := 'ldaps';  end;
+    PROTOCOL_POP3   : begin Result := 'pop3';   end;
+    PROTOCOL_POP3S  : begin Result := 'pop3s';  end;
+    PROTOCOL_RTMP   : begin Result := 'rtmp';   end;
+    PROTOCOL_RTMPE  : begin Result := 'rtmpe';  end;
+    PROTOCOL_RTMPS  : begin Result := 'rtmps';  end;
+    PROTOCOL_RTMPT  : begin Result := 'rtmpt';  end;
+    PROTOCOL_RTMPTE : begin Result := 'rtmpte'; end;
+    PROTOCOL_RTMPTS : begin Result := 'rtmpts'; end;
+    PROTOCOL_RTSP   : begin Result := 'rtsp';   end;
+    PROTOCOL_SCP    : begin Result := 'scp';    end;
+    PROTOCOL_SFTP   : begin Result := 'sftp';   end;
+    PROTOCOL_SMB    : begin Result := 'smb';    end;
+    PROTOCOL_SMBS   : begin Result := 'smbs';   end;
+    PROTOCOL_SMTP   : begin Result := 'smtp';   end;
+    PROTOCOL_SMTPS  : begin Result := 'smtps';  end;
+    PROTOCOL_TELNET : begin Result := 'telnet'; end;
+    PROTOCOL_TFTP   : begin Result := 'tftp';   end;
+  end;
+end;
+
+function TModuleProtocols.GetCURLProtocolsString (AProtocols : TProtocols) :
+  String;
+var
+  protocol : TProtocol;
+begin
+  Result := '';
+  for protocol in AProtocols do
+  begin
+    if Result <> '' then
+      Result := Result + ',';
+    Result := Result + GetCURLProtocolName(protocol);
+  end;
+end;
+
 procedure TModuleProtocols.SetAllowed (AProtocols : TProtocols);
 begin
-  Option(CURLOPT_PROTOCOLS, GetCURLProtocolsBitmask(AProtocols));
+  Option(CURLOPT_PROTOCOLS_STR, GetCURLProtocolsString(AProtocols));
 end;
 
 procedure TModuleProtocols.SetAllowedRedirects (AProtocols : TProtocols);
 begin
-  Option(CURLOPT_REDIR_PROTOCOLS, GetCURLProtocolsBitmask(AProtocols));
+  Option(CURLOPT_REDIR_PROTOCOLS_STR, GetCURLProtocolsString(AProtocols));
 end;
 
 procedure TModuleProtocols.SetDefault (AProtocol : TProtocol);
-var
-  protocol : String;
 begin
-  case AProtocol of
-    PROTOCOL_DICT   : begin protocol := 'dict';   end;
-    PROTOCOL_FILE   : begin protocol := 'file';   end;
-    PROTOCOL_FTP    : begin protocol := 'ftp';    end;
-    PROTOCOL_FTPS   : begin protocol := 'ftps';   end;
-    PROTOCOL_GOPHER : begin protocol := 'gopher'; end;
-    PROTOCOL_HTTP   : begin protocol := 'http';   end;
-    PROTOCOL_HTTPS  : begin protocol := 'https';  end;
-    PROTOCOL_IMAP   : begin protocol := 'imap';   end;
-    PROTOCOL_IMAPS  : begin protocol := 'imaps';  end;
-    PROTOCOL_LDAP   : begin protocol := 'ldap';   end;
-    PROTOCOL_LDAPS  : begin protocol := 'ldaps';  end;
-    PROTOCOL_POP3   : begin protocol := 'pop3';   end;
-    PROTOCOL_POP3S  : begin protocol := 'pop3s';  end;
-    PROTOCOL_RTMP   : begin protocol := 'rtmp';   end;
-    PROTOCOL_RTMPE  : begin protocol := 'rtmpe';  end;
-    PROTOCOL_RTMPS  : begin protocol := 'rtmps';  end;
-    PROTOCOL_RTMPT  : begin protocol := 'rtmpt';  end;
-    PROTOCOL_RTMPTE : begin protocol := 'rtmpte'; end;
-    PROTOCOL_RTMPTS : begin protocol := 'rtmpts'; end;
-    PROTOCOL_RTSP   : begin protocol := 'rtsp';   end;
-    PROTOCOL_SCP    : begin protocol := 'scp';    end;
-    PROTOCOL_SFTP   : begin protocol := 'sftp';   end;
-    PROTOCOL_SMB    : begin protocol := 'smb';    end;
-    PROTOCOL_SMBS   : begin protocol := 'smbs';   end;
-    PROTOCOL_SMTP   : begin protocol := 'smtp';   end;
-    PROTOCOL_SMTPS  : begin protocol := 'smtps';  end;
-    PROTOCOL_TELNET : begin protocol := 'telnet'; end;
-    PROTOCOL_TFTP   : begin protocol := 'tftp';   end;
-  end;
-
-  Option(CURLOPT_DEFAULT_PROTOCOL, protocol);
+  Option(CURLOPT_DEFAULT_PROTOCOL, GetCURLProtocolName(AProtocol));
 end;
 
 procedure TModuleProtocols.SetCRLFConversion (AEnable : Boolean);

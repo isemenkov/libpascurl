@@ -72,7 +72,9 @@ end;
 
 procedure TPropertyModule.Option (ACURLOption : CURLoption; AValue : Longint);
 begin
-  FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, AValue));
+  { libcurl reads CURLOPTTYPE_LONG varargs as C 'long', which is 64-bit on
+    LP64 platforms; pass a value of exactly that width. }
+  FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, curl_long(AValue)));
 end;
 
 procedure TPropertyModule.Option (ACURLOption : CURLoption; AValue : String);
@@ -87,12 +89,17 @@ end;
 
 procedure TPropertyModule.Option (ACURLOption : CURLoption; AValue : Int64);
 begin
-  FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, AValue));
+  if (Ord(ACURLOption) >= CURLOPTTYPE_OFF_T) and
+    (Ord(ACURLOption) < CURLOPTTYPE_BLOB) then
+    FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, curl_off_t(AValue)))
+  else
+    FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, curl_long(AValue)));
 end;
 
 procedure TPropertyModule.Option (ACURLOption : CURLoption; AValue : Boolean);
 begin
-  FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption, Longint(AValue)));
+  FErrorsStack^.Push(curl_easy_setopt(FCURL, ACURLOption,
+    curl_long(Ord(AValue))));
 end;
 
 end.

@@ -63,8 +63,8 @@ type
     property HeaderCallback : THeaderCallbackFunction 
       read FHeaderCallbackFunction write FHeaderCallbackFunction;
   private
-    class function HeaderFunctionCallback (ABuffer : PByte; ASize : LongWord;
-      ANitems : LongWord; AData : Pointer) : LongWord; static; cdecl;
+    class function HeaderFunctionCallback (ABuffer : PByte; ASize : size_t;
+      ANitems : size_t; AData : Pointer) : size_t; static; cdecl;
     function HeaderFunction (ABuffer : PByte; ASize : LongWord) : LongWord;
   end;    
 
@@ -73,7 +73,7 @@ implementation
 { TModuleHeader }
 
 class function TModuleHeader.HeaderFunctionCallback (ABuffer : PByte; ASize :
-  LongWord; ANitems : LongWord; AData : Pointer) : LongWord; cdecl;
+  size_t; ANitems : size_t; AData : Pointer) : size_t; cdecl;
 begin
   if Assigned(TModuleHeader(AData).FHeaderCallbackFunction) then
   begin
@@ -99,23 +99,22 @@ end;
 function TModuleHeader.HeaderFunction (ABuffer : PByte; ASize : LongWord) :
   LongWord;
 var
-  Index : Integer;
-  Letter : Char;
+  len : Integer;
   HeaderStr : String;
 begin
-  HeaderStr := '';
+  len := Integer(ASize);
+  while (len > 0) and (ABuffer[len - 1] in [10, 13]) do
+    Dec(len);
 
-  for index := 0 to ASize do
+  if len > 0 then
   begin
-    if (ABuffer[index] >= 32) and (ABuffer[index] <= 127) then
-    begin
-      Letter := Chr(ABuffer[index]);
-      HeaderStr := HeaderStr + Letter;
-    end;
-  end;
-
-  if HeaderStr <> '' then
+    SetString(HeaderStr, PChar(ABuffer), len);
+    { libcurl reports the headers of every response (redirects, 100 Continue,
+      proxy CONNECT); keep only the last one. }
+    if Copy(HeaderStr, 1, 5) = 'HTTP/' then
+      FHeaders^.Clear;
     FHeaders^.Append(HeaderStr);
+  end;
   Result := ASize;
 end;
 

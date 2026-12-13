@@ -85,3 +85,9 @@ lib/
 
 # Application bundle for Mac OS
 *.app/
+
+/unit-tests/lib/
+
+# test and benchmark binaries
+/benchmarks/lib/
+/benchmarks/libpascurl_benchmark

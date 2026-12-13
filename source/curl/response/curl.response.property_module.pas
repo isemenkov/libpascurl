@@ -59,6 +59,8 @@ type
     function GetLongintValue (ACURLInfo : CURLINFO) : Longint; overload;
     function GetInt64Value (AOldProp : CURLINFO; ANewProp : CURLINFO): Int64;
       overload;
+    { Get time value in microseconds. }
+    function GetTimeValue (AOldProp : CURLINFO; ANewProp : CURLINFO): Int64;
     function GetStringValue (ACURLInfo : CURLINFO) : String; overload;
     function GetListValue (ACURLInfo : CURLINFO) : pcurl_slist; overload;
   end;
@@ -76,35 +78,35 @@ end;
 
 function TPropertyModule.GetLongintValue (ACURLInfo : CURLINFO) : Longint;
 var
-  res : Longint;
+  res : curl_long;
 begin
   res := 0;
-  FErrorsStack^.Push(curl_easy_getinfo(FCURL, ACURLInfo, @Res));
-  Result := res;
+  FErrorsStack^.Push(curl_easy_getinfo(FCURL, ACURLInfo, @res));
+  Result := Longint(res);
 end;
 
 function TPropertyModule.GetBooleanValue (ACURLInfo : CURLINFO) : Boolean;
 var
-  res : Longint;
+  res : curl_long;
 begin
+  res := 0;
   FErrorsStack^.Push(curl_easy_getinfo(FCURL, ACURLInfo, @res));
-  Result := Boolean(res);
+  Result := res <> 0;
 end;
 
 function TPropertyModule.GetStringValue (ACURLInfo : CURLINFO) : String;
 var
   res : PChar;
 begin
-  New(res);
-  res := '';  
+  res := nil;
   FErrorsStack^.Push(curl_easy_getinfo(FCURL, ACURLInfo, @res));
-  Result := res;
+  Result := String(res);
 end;
 
 function TPropertyModule.GetInt64Value (AOldProp : CURLINFO; ANewProp : 
   CURLINFO) : Int64;
 
-  function ResultValue (AValue : Longint) : Int64;
+  function ResultValue (AValue : Int64) : Int64;
   begin
     if AValue >= 0 then
     begin
@@ -133,10 +135,37 @@ begin
   FErrorsStack^.Push(curl_res);
 end;
 
+function TPropertyModule.GetTimeValue (AOldProp : CURLINFO; ANewProp :
+  CURLINFO) : Int64;
+var
+  usec : curl_off_t;
+  seconds : Double;
+  curl_res : CURLcode;
+begin
+  usec := 0;
+  seconds := 0;
+  Result := 0;
+
+  curl_res := curl_easy_getinfo(FCURL, ANewProp, @usec);
+  if curl_res = CURLE_OK then
+  begin
+    if usec > 0 then
+      Result := usec;
+  end else
+  begin
+    curl_res := curl_easy_getinfo(FCURL, AOldProp, @seconds);
+    if seconds > 0 then
+      Result := Round(seconds * 1000000);
+  end;
+
+  FErrorsStack^.Push(curl_res);
+end;
+
 function TPropertyModule.GetListValue (ACURLInfo : CURLINFO) : pcurl_slist;
 var
   list : pcurl_slist;
 begin
+  list := nil;
   FErrorsStack^.Push(curl_easy_getinfo(FCURL, ACURLInfo, @list));
   Result := list;
 end;

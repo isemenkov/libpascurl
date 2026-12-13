@@ -1,0 +1,71 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Free Pascal and libcurl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fpc libcurl4-openssl-dev
+
+      - name: Run unit tests
+        run: unit-tests/run-tests.sh
+        env:
+          LEAK_CHECK: 1
+
+      - name: Build examples
+        run: unit-tests/build-examples.sh
+
+      - name: Build and run benchmarks
+        run: benchmarks/run-benchmarks.sh
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: |
+            unit-tests/lib/build.log
+            unit-tests/lib/run.log
+            unit-tests/lib/heap.log
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Free Pascal
+        shell: pwsh
+        run: |
+          choco install lazarus -y --no-progress
+          $fpc = Get-ChildItem C:\lazarus\fpc -Recurse -Filter fpc.exe |
+            Where-Object { $_.DirectoryName -like '*x86_64-win64' } |
+            Select-Object -First 1
+          $fpc.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      # libcurl is not installed on the runner, so only check that the
+      # bindings, wrapper, tests and examples compile on Windows.
+      - name: Build unit tests
+        run: |
+          mkdir -p unit-tests/lib
+          paths=$(find source pascalutils/source libpasc-algorithms/source \
+            -type d -printf '-Fu%p ')
+          fpc -Mobjfpc -Sh $paths -FUunit-tests/lib -FEunit-tests/lib \
+            unit-tests/libpascurl_testproject.lpr
+
+      - name: Build examples
+        run: unit-tests/build-examples.sh

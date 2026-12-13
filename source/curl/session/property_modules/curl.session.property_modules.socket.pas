@@ -47,8 +47,8 @@ type
         curlsocktype) : Integer of object;
 
       { Set callback for opening sockets. }
-      TOpenSocketFunction = function (Purpose : curlsocktype; Address : 
-        curl_sockaddr) : curl_socket_t of object;
+      TOpenSocketFunction = function (Purpose : curlsocktype; Address :
+        pcurl_sockaddr) : curl_socket_t of object;
 
       { Callback to socket close replacement function. }
       TCloseSocketFunction = function (Item : curl_socket_t) : Boolean
@@ -162,7 +162,7 @@ type
     class function CreatedSocketFunctionCallback (clientp : Pointer; curlfd :
       curl_socket_t; purpose : curlsocktype) : Integer; static; cdecl;
     class function OpenSocketFunctionCallback (clientp : Pointer; purpose :
-      curlsocktype; address : curl_sockaddr) : curl_socket_t; static; cdecl;
+      curlsocktype; address : pcurl_sockaddr) : curl_socket_t; static; cdecl;
     class function CloseSocketFunctionCallback (clientp : Pointer; item :
       curl_socket_t) : Integer; static; cdecl;
   end;
@@ -179,12 +179,12 @@ begin
     Result := TModuleSocket(clientp).FSocketCreatedFunction(curlfd, purpose);
   end else
   begin
-    Result := CURL_SOCKOPT_ERROR;
+    Result := CURL_SOCKOPT_OK;
   end;
 end;
 
 class function TModuleSocket.OpenSocketFunctionCallback (clientp : Pointer;
-  purpose : curlsocktype; address : curl_sockaddr) : curl_socket_t; cdecl;
+  purpose : curlsocktype; address : pcurl_sockaddr) : curl_socket_t; cdecl;
 begin
   if Assigned(TModuleSocket(clientp).FOpenSocketFunction) then
   begin
@@ -227,6 +227,13 @@ procedure TModuleSocket.SetSocketCreatedFunction (ACallback :
 begin
   FSocketCreatedFunction := ACallback;
 
+  if not Assigned(ACallback) then
+  begin
+    Option(CURLOPT_SOCKOPTFUNCTION, Pointer(nil));
+    Option(CURLOPT_SOCKOPTDATA, Pointer(nil));
+    Exit;
+  end;
+
   Option(CURLOPT_SOCKOPTDATA, Pointer(Self));
   Option(CURLOPT_SOCKOPTFUNCTION, @TModuleSocket.CreatedSocketFunctionCallback);
 end;
@@ -234,6 +241,13 @@ end;
 procedure TModuleSocket.SetSocketOpenFunction (ACallback : TOpenSocketFunction);
 begin
   FOpenSocketFunction := ACallback;
+
+  if not Assigned(ACallback) then
+  begin
+    Option(CURLOPT_OPENSOCKETFUNCTION, Pointer(nil));
+    Option(CURLOPT_OPENSOCKETDATA, Pointer(nil));
+    Exit;
+  end;
 
   Option(CURLOPT_OPENSOCKETDATA, Pointer(Self));
   Option(CURLOPT_OPENSOCKETFUNCTION, @TModuleSocket.OpenSocketFunctionCallback);
@@ -243,6 +257,13 @@ procedure TModuleSocket.SetSocketCloseFunction (ACallback :
   TCloseSocketFunction);
 begin
   FCloseSocketFunction := ACallback;
+
+  if not Assigned(ACallback) then
+  begin
+    Option(CURLOPT_CLOSESOCKETFUNCTION, Pointer(nil));
+    Option(CURLOPT_CLOSESOCKETDATA, Pointer(nil));
+    Exit;
+  end;
 
   Option(CURLOPT_CLOSESOCKETDATA, Pointer(Self));
   Option(CURLOPT_CLOSESOCKETFUNCTION,

@@ -62,8 +62,8 @@ begin
   );
 end;
 
-function WriteFunctionCallback (ptr : PChar; size : LongWord; nmemb : LongWord;
-  data : Pointer) : LongWord; cdecl;
+function WriteFunctionCallback (ptr : PChar; size : NativeUInt; nmemb :
+  NativeUInt; data : Pointer) : NativeUInt; cdecl;
 begin
   Result := FBuffer.Write(ptr^, size * nmemb);
 end;
@@ -81,6 +81,15 @@ begin
 
   if AOption = '--effective-url' then
     OptionsList.Append(TOptionKeyValue.Create('effective-url', AValue));
+
+  if AOption = 'non-option' then
+    OptionsList.Append(TOptionKeyValue.Create('non-option', AValue));
+end;
+
+function OptionHasValue (AOption : String) : Boolean;
+begin
+  Result := (AOption = '-u') or (AOption = '--username') or
+    (AOption = '-p') or (AOption = '--password');
 end;
 
 procedure SetupParam (AParam : TOptionKeyValue);
@@ -118,15 +127,19 @@ begin
 
   PrintHeader;
 
-  i := 0;
-  while i < ParamCount do
+  i := 1;
+  while i <= ParamCount do
   begin
     Param := ParamStr(i);
 
-    if Param.StartsWith('-') then
+    if OptionHasValue(Param) then
     begin
       ParseParam(Param, ParamStr(i + 1));
       Inc(i, 2);
+    end else if Param.StartsWith('-') then
+    begin
+      ParseParam(Param, '');
+      Inc(i);
     end else
     begin
       ParseParam('non-option', ParamStr(i));
@@ -139,8 +152,8 @@ begin
 
   if curl_easy_perform(FCURL) = CURLE_OK then
   begin
-    New(Scheme);
-    New(StringParam);
+    Scheme := nil;
+    StringParam := nil;
 
     curl_easy_getinfo(FCURL, CURLINFO_SCHEME, @Scheme);
 

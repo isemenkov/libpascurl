@@ -18,6 +18,26 @@ type
 
 implementation
 
+function Take (AValue : curl.utils.stringlist.TStringList.TOptionalString) :
+  String;
+begin
+  try
+    Result := AValue.Unwrap;
+  finally
+    AValue.Free;
+  end;
+end;
+
+function IsNone (AValue : curl.utils.stringlist.TStringList.TOptionalString) :
+  Boolean;
+begin
+  try
+    Result := AValue.IsNone;
+  finally
+    AValue.Free;
+  end;
+end;
+
 procedure TStringListTestCase.TestEmptyStringList;
 var
   sl : curl.utils.stringlist.TStringList;
@@ -25,7 +45,7 @@ begin
   sl := TStringList.Create;
 
   AssertTrue('Error list must be empty', sl.IsEmpty);
-  AssertTrue('Error list first value must be none', sl.Next.IsNone);
+  AssertTrue('Error list first value must be none', IsNone(sl.Next));
 
   FreeAndNil(sl);
 end;
@@ -38,7 +58,7 @@ begin
 
   sl.Add('item 1');
   AssertTrue('Error list must not be empty', not sl.IsEmpty);
-  AssertTrue('Error first item value not  correct', sl.Next.Unwrap = 'item 1');
+  AssertTrue('Error first item value not  correct', Take(sl.Next) = 'item 1');
 
   sl.Clear;
   AssertTrue('Error list must be empty', sl.IsEmpty);
@@ -47,10 +67,10 @@ begin
   sl.Add('item 2');
   sl.Add('item 3');
   AssertTrue('Error list must be not empty', not sl.IsEmpty);
-  AssertTrue('Error first item value not correct', sl.Next.Unwrap = 'item 1');
-  AssertTrue('Error second item value not correct', sl.Next.Unwrap = 'item 2');
-  AssertTrue('Error third item value not correct', sl.Next.Unwrap = 'item 3');
-  AssertTrue('Error fourth item value must be empty', sl.Next.IsNone);
+  AssertTrue('Error first item value not correct', Take(sl.Next) = 'item 1');
+  AssertTrue('Error second item value not correct', Take(sl.Next) = 'item 2');
+  AssertTrue('Error third item value not correct', Take(sl.Next) = 'item 3');
+  AssertTrue('Error fourth item value must be empty', IsNone(sl.Next));
 
   FreeAndNil(sl);
 end;

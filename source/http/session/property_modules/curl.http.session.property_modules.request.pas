@@ -62,22 +62,25 @@ implementation
 { TModuleRequest }
 
 procedure TModuleRequest.SetMethod (AMethod : TMethod);
-var
-  method_str : String;
 begin
   case AMethod of
-    GET     : begin method_str := 'GET';     end;
-    HEAD    : begin method_str := 'HEAD';    end;
-    POST    : begin method_str := 'POST';    end;
-    PUT     : begin method_str := 'PUT';     end;
-    DELETE  : begin method_str := 'DELETE';  end;
-    CONNECT : begin method_str := 'CONNECT'; end;
-    OPTIONS : begin method_str := 'OPTIONS'; end;
-    TRACE   : begin method_str := 'TRACE';   end;
-    PATCH   : begin method_str := 'PATCH';   end;
+    GET : begin
+      Option(CURLOPT_CUSTOMREQUEST, Pointer(nil));
+      Option(CURLOPT_HTTPGET, True);
+    end;
+    HEAD : begin
+      Option(CURLOPT_CUSTOMREQUEST, Pointer(nil));
+      Option(CURLOPT_NOBODY, True);
+    end;
+    POST    : begin Option(CURLOPT_CUSTOMREQUEST, 'POST');    end;
+    PUT     : begin Option(CURLOPT_CUSTOMREQUEST, 'PUT');     end;
+    DELETE  : begin Option(CURLOPT_CUSTOMREQUEST, 'DELETE');  end;
+    CONNECT : begin Option(CURLOPT_CUSTOMREQUEST, 'CONNECT'); end;
+    OPTIONS : begin Option(CURLOPT_CUSTOMREQUEST, 'OPTIONS'); end;
+    TRACE   : begin Option(CURLOPT_CUSTOMREQUEST, 'TRACE');   end;
+    PATCH   : begin Option(CURLOPT_CUSTOMREQUEST, 'PATCH');   end;
+    CUSTOM  : begin Option(CURLOPT_CUSTOMREQUEST, Pointer(nil)); end;
   end;
-
-  Option(CURLOPT_CUSTOMREQUEST, method_str);
 end;
 
 procedure TModuleRequest.SetCustomMethod (AMethod : String);

@@ -82,7 +82,7 @@ end;
 
 procedure TModuleDNS.SetCacheTimeout (AInterval : TTimeInterval);
 begin
-  Option(CURLOPT_DNS_CACHE_TIMEOUT, Longint(AInterval.Seconds));
+  Option(CURLOPT_DNS_CACHE_TIMEOUT, Longint(AInterval.ToSeconds));
 end;
 
 procedure TModuleDNS.SetDOHServer (AURL : String);

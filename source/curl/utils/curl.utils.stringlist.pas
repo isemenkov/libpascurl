@@ -46,8 +46,9 @@ type
       TOptionalString = {$IFDEF FPC}type specialize{$ENDIF} TOptional<String>;
   private
     FList : pcurl_slist;
+    FTail : pcurl_slist;
     FNext : pcurl_slist;
-    FEnd : Boolean;
+    FStarted : Boolean;
   public
     constructor Create;
     constructor Create (AList : pcurl_slist);
@@ -94,7 +95,8 @@ type
         property Current : String read GetCurrent;
       private
         FList : TStringList;
-        FCurrent : TStringList.TOptionalString;
+        FNode : pcurl_slist;
+        FStarted : Boolean;
       end;
   public
     function GetEnumerator : TStringListEnumerator;
@@ -108,44 +110,41 @@ implementation
 constructor TStringList.Create;
 begin
   FList := nil;
+  FTail := nil;
   FNext := nil;
-  FEnd := False;
+  FStarted := False;
 end;
 
 constructor TStringList.Create (AList : pcurl_slist);
 begin
   FList := AList;
-  FNext := AList;
-  FEnd := False;
+  FTail := nil;
+  FNext := nil;
+  FStarted := False;
 end;
 
 destructor TStringList.Destroy;
 begin
   curl_slist_free_all(FList);
-  FNext := nil;
   inherited Destroy;
 end;
 
 function TStringList.Next : TOptionalString;
 begin
-  if (FList <> nil) and (FNext = nil) and (not FEnd) then
+  if not FStarted then
   begin
-    Result := TOptionalString.Create(FList^.data);
-    FNext := FList^.next;
-  end else if FNext <> nil then
-  begin
-    Result := TOptionalString.Create(FNext^.data);
-    FNext := FNext^.next;
-    if FNext = nil then
-    begin
-      FEnd := True;
-    end;
-    Exit;
-  end else
-  begin
-    Result := TOptionalString.Create;
-    FEnd := False;
+    FNext := FList;
+    FStarted := True;
   end;
+
+  if FNext = nil then
+  begin
+    FStarted := False;
+    Exit(TOptionalString.Create);
+  end;
+
+  Result := TOptionalString.Create(String(FNext^.data));
+  FNext := FNext^.next;
 end;
 
 function TStringList.IsEmpty : Boolean;
@@ -155,14 +154,33 @@ end;
 
 procedure TStringList.Add (AItem : String);
 begin
-  FList := curl_slist_append(FList, PChar(AItem));
+  if FList = nil then
+  begin
+    FList := curl_slist_append(nil, PChar(AItem));
+    FTail := FList;
+    Exit;
+  end;
+
+  if FTail = nil then
+  begin
+    FTail := FList;
+    while FTail^.next <> nil do
+      FTail := FTail^.next;
+  end;
+
+  { curl_slist_append walks to the end of the list it gets, so pass the tail
+    to keep Add O(1). }
+  if curl_slist_append(FTail, PChar(AItem)) <> nil then
+    FTail := FTail^.next;
 end;
 
 procedure TStringList.Clear;
 begin
   curl_slist_free_all(FList);
   FList := nil;
+  FTail := nil;
   FNext := nil;
+  FStarted := False;
 end;
 
 { TStringListEnumeratorHelper }
@@ -178,17 +196,27 @@ constructor TStringListEnumeratorHelper.TStringListEnumerator.Create (AList :
   TStringList);
 begin
   FList := AList;
+  FNode := nil;
+  FStarted := False;
 end;
 
 function TStringListEnumeratorHelper.TStringListEnumerator.GetCurrent : String;
 begin
-  Result := FCurrent.Unwrap;
+  Result := String(FNode^.data);
 end;
 
 function TStringListEnumeratorHelper.TStringListEnumerator.MoveNext : Boolean;
 begin
-  FCurrent := FList.Next;
-  Result := FCurrent.IsSome;
+  if FStarted then
+  begin
+    if FNode <> nil then
+      FNode := FNode^.next;
+  end else
+  begin
+    FNode := FList.ToCurlList;
+    FStarted := True;
+  end;
+  Result := FNode <> nil;
 end;
 
 function TStringListEnumeratorHelper.TStringListEnumerator.GetEnumerator :
@@ -198,4 +226,3 @@ begin
 end;
 
 end.
-
